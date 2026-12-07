@@ -36,6 +36,17 @@ Feature: Manage WordPress attachments
       Success: Imported 1 of 1 items.
       """
 
+  Scenario: Import media from remote URL with a custom file name attached to a post
+    When I run `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name=abc --post_id=1`
+    Then STDOUT should contain:
+      """
+      file name abc.png and attached to post 1.
+      """
+    And STDOUT should contain:
+      """
+      Success: Imported 1 of 1 items.
+      """
+
   Scenario: Fail to import missing image
     When I try `wp media import gobbledygook.png`
     Then STDERR should be:
