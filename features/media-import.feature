@@ -47,6 +47,21 @@ Feature: Manage WordPress attachments
       Success: Imported 1 of 1 items.
       """
 
+  Scenario: Import media from remote URL with a custom file name that has no name before the extension
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name=.hidden`
+    Then STDERR should contain:
+      """
+      Warning: Ignoring custom file name '.hidden': it has no name before the extension.
+      """
+    And STDOUT should contain:
+      """
+      with file name codeispoetry.png
+      """
+    And STDOUT should contain:
+      """
+      Success: Imported 1 of 1 items.
+      """
+
   Scenario: Fail to import missing image
     When I try `wp media import gobbledygook.png`
     Then STDERR should be:

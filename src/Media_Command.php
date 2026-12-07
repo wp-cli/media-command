@@ -2341,8 +2341,18 @@ class Media_Command extends WP_CLI_Command {
 
 		$extension = pathinfo( $basename, PATHINFO_EXTENSION );
 
+		if ( '' === $extension ) {
+			WP_CLI::warning( "Ignoring custom file name '$slug': the source file '$basename' has no extension." );
+			return $basename;
+		}
+
 		// Strip any extension from the slug to prevent double extensions
-		$slug_without_ext = preg_replace( '/\.[^.]+$/', '', $slug );
+		$slug_without_ext = preg_replace( '/\.[^.]+$/', '', trim( $slug ) );
+
+		if ( '' === $slug_without_ext ) {
+			WP_CLI::warning( "Ignoring custom file name '$slug': it has no name before the extension." );
+			return $basename;
+		}
 
 		return $slug_without_ext . '.' . $extension;
 	}
