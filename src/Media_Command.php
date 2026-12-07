@@ -773,7 +773,7 @@ class Media_Command extends WP_CLI_Command {
 			}
 
 			if ( $assoc_args['post_id'] ) {
-				$attachment_success_text = " and attached to post {$assoc_args['post_id']}";
+				$attachment_success_text .= " and attached to post {$assoc_args['post_id']}";
 				if ( Utils\get_flag_value( $assoc_args, 'featured_image' ) ) {
 					$attachment_success_text .= ' as featured image';
 				}
