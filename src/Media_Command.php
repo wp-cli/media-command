@@ -504,7 +504,8 @@ class Media_Command extends WP_CLI_Command {
 
 		$post_id = 0;
 		if ( isset( $assoc_args['post_id'] ) ) {
-			$post_id = (int) $assoc_args['post_id'];
+			// Like get_post(), only accept numeric values, so that e.g. "12abc" is rejected.
+			$post_id = is_numeric( $assoc_args['post_id'] ) ? (int) $assoc_args['post_id'] : 0;
 			if ( $post_id <= 0 || ! get_post( $post_id ) ) {
 				WP_CLI::warning( 'Invalid --post_id' );
 				$post_id = 0;
