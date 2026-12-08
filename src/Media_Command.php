@@ -1067,11 +1067,11 @@ class Media_Command extends WP_CLI_Command {
 	 */
 	private function get_ratio( $width, $height ) {
 		if ( 0 === $height ) {
-			return "0:{$width}";
+			return "{$width}:0";
 		}
 
 		if ( 0 === $width ) {
-			return "{$height}:0";
+			return "0:{$height}";
 		}
 
 		$gcd          = $this->gcd( $width, $height );
@@ -1930,12 +1930,18 @@ class Media_Command extends WP_CLI_Command {
 		foreach ( $all_sizes as $size => $size_args ) {
 			$crop = filter_var( $size_args['crop'], FILTER_VALIDATE_BOOLEAN );
 
+			// WordPress treats any non-empty crop value, including an array of
+			// positions such as array( 'left', 'top' ), as a hard crop.
+			if ( is_array( $size_args['crop'] ) ) {
+				$crop = ! empty( $size_args['crop'] );
+			}
+
 			$image_sizes[] = array(
 				'name'   => $size,
 				'width'  => $size_args['width'],
 				'height' => $size_args['height'],
-				'crop'   => empty( $crop ) || is_array( $size_args['crop'] ) ? 'soft' : 'hard',
-				'ratio'  => empty( $crop ) || is_array( $size_args['crop'] ) ? 'N/A' : $this->get_ratio( $size_args['width'], $size_args['height'] ),
+				'crop'   => empty( $crop ) ? 'soft' : 'hard',
+				'ratio'  => empty( $crop ) ? 'N/A' : $this->get_ratio( $size_args['width'], $size_args['height'] ),
 			);
 		}
 
