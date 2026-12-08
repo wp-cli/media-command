@@ -77,6 +77,29 @@ Feature: Manage WordPress attachments
       Success: Imported 1 of 1 items.
       """
 
+  Scenario: Import media from remote URL with a custom file name ending in a dot and whitespace
+    When I run `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name='foo. '`
+    Then STDOUT should contain:
+      """
+      with file name foo.png
+      """
+    When I run `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name='foo. ' --skip-duplicates`
+    Then STDOUT should contain:
+      """
+      Reason: already exists as attachment ID
+      """
+
+  Scenario: Import media from remote URL with a custom file name made of dots and whitespace
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name='. .png'`
+    Then STDERR should contain:
+      """
+      Warning: Ignoring custom file name '. .png': it has no name before the extension.
+      """
+    And STDOUT should contain:
+      """
+      with file name codeispoetry.png
+      """
+
   Scenario: Fail to import a file without an extension using a custom file name
     Given a no-extension file:
       """
