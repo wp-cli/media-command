@@ -2023,7 +2023,7 @@ Feature: Regenerate WordPress attachments
       """
 
   Scenario: Reject --only-missing with --delete-unknown
-    When I try `wp media regenerate --only-missing --delete-unknown --yes`
+    When I try `wp media regenerate --only-missing --delete-unknown`
     Then STDERR should be:
       """
       Error: --only-missing and --delete-unknown cannot be used together: --only-missing is a generation mode, while --delete-unknown is a deletion mode.
@@ -2031,7 +2031,7 @@ Feature: Regenerate WordPress attachments
     And the return code should be 1
 
   Scenario: Reject --delete-unknown with --image_size
-    When I try `wp media regenerate --delete-unknown --image_size=thumbnail --yes`
+    When I try `wp media regenerate --delete-unknown --image_size=thumbnail`
     Then STDERR should be:
       """
       Error: --delete-unknown cannot be used with --image_size: --image_size scopes thumbnail generation and cannot limit the deletion of unregistered image sizes.
