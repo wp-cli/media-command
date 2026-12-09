@@ -486,6 +486,8 @@ class Media_Command extends WP_CLI_Command {
 				'destination-dir' => '',
 			)
 		);
+		// Since WordPress 7.2, the stubs type wp_parse_args() as array<array-key, mixed>.
+		/** @var array $assoc_args */
 
 		// Assume the most generic term
 		$noun = 'item';
