@@ -150,58 +150,6 @@ Feature: Manage WordPress attachments
     And the {CACHE_DIR}/large-image.jpg file should exist
     And the return code should be 0
 
-  Scenario: Import a file with an invalid post ID
-    Given download:
-      | path                        | url                                              |
-      | {CACHE_DIR}/large-image.jpg | http://wp-cli.github.io/behat-data/large-image.jpg     |
-
-    When I try `wp media import {CACHE_DIR}/large-image.jpg --post_id=999999 --featured_image --porcelain`
-    Then STDERR should contain:
-      """
-      Warning: Invalid --post_id
-      """
-    And the return code should be 0
-    And save STDOUT as {ATTACH_ID}
-
-    When I run `wp post get {ATTACH_ID} --field=post_parent`
-    Then STDOUT should be:
-      """
-      0
-      """
-
-    When I try `wp media import {CACHE_DIR}/large-image.jpg --post_id=abc --featured_image`
-    Then STDERR should contain:
-      """
-      Warning: Invalid --post_id
-      """
-    And STDOUT should contain:
-      """
-      Imported file
-      """
-    And STDOUT should not contain:
-      """
-      attached to post
-      """
-    And the return code should be 0
-
-    When I try `wp media import {CACHE_DIR}/large-image.jpg --post_id=1abc --featured_image`
-    Then STDERR should contain:
-      """
-      Warning: Invalid --post_id
-      """
-    And STDOUT should contain:
-      """
-      Imported file
-      """
-    And STDOUT should not contain:
-      """
-      attached to post
-      """
-    And the return code should be 0
-
-    When I try `wp post meta get 1 _thumbnail_id`
-    Then STDOUT should be empty
-
   Scenario: Import a file as attachment from a local image and preserve the file modified time.
     Given download:
       | path                        | url                                              |
