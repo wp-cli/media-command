@@ -486,9 +486,6 @@ class Media_Command extends WP_CLI_Command {
 				'destination-dir' => '',
 			)
 		);
-		// The inferred return type of wp_parse_args() depends on the WordPress stubs version,
-		// so spell out the resulting shape, which is valid for both older and newer stubs.
-		/** @var array{file_name: string, title: string, caption: string, alt: string, desc: string, post_name: string, 'destination-dir': string, post_id?: string, 'skip-copy'?: bool, 'preserve-filetime'?: bool, featured_image?: bool, 'skip-duplicates'?: bool, porcelain?: bool|string} $assoc_args */
 
 		// Assume the most generic term
 		$noun = 'item';
