@@ -80,16 +80,16 @@ class Media_Command extends WP_CLI_Command {
 	 * : Name of the image size to regenerate. Repeat the flag to specify multiple. Only thumbnails of specified image size(s) will be regenerated, thumbnails of other image sizes will not. Cannot be used with --delete-unknown.
 	 *
 	 * [--skip-delete]
-	 * : Skip deletion of the original thumbnails. If your thumbnails are linked from sources outside your control, it's likely best to leave them around. Defaults to false.
+	 * : Skip deletion of the original thumbnails. If your thumbnails are linked from sources outside your control, it's likely best to leave them around. Defaults to false. Cannot be used with --delete-unknown.
 	 *
 	 * [--only-missing]
 	 * : Only generate thumbnails for images missing image sizes. Implies --skip-delete. Cannot be used with --delete-unknown.
 	 *
 	 * [--delete-unknown]
-	 * : Only delete thumbnails for old unregistered image sizes. This is a deletion mode, so it cannot be used with the --only-missing generation mode or with --image_size, which cannot scope the deletion of unregistered image sizes.
+	 * : Only delete thumbnails for old unregistered image sizes. Cannot be combined with --only-missing, --image_size, --skip-delete, or --update-attachment-refs.
 	 *
 	 * [--update-attachment-refs]
-	 * : Update references to regenerated thumbnails in post content.
+	 * : Update references to regenerated thumbnails in post content. Cannot be used with --delete-unknown.
 	 *
 	 * [--yes]
 	 * : Answer yes to the confirmation message. Confirmation only shows when no IDs passed as arguments.
@@ -168,11 +168,19 @@ class Media_Command extends WP_CLI_Command {
 		$delete_unknown = Utils\get_flag_value( $assoc_args, 'delete-unknown', false );
 
 		if ( $only_missing && $delete_unknown ) {
-			WP_CLI::error( '--only-missing and --delete-unknown cannot be used together: --only-missing is a generation mode, while --delete-unknown is a deletion mode.' );
+			WP_CLI::error( '--only-missing and --delete-unknown cannot be used together.' );
 		}
 
 		if ( $delete_unknown && $image_sizes ) {
-			WP_CLI::error( '--delete-unknown cannot be used with --image_size: --image_size scopes thumbnail generation and cannot limit the deletion of unregistered image sizes.' );
+			WP_CLI::error( '--image_size cannot be used with --delete-unknown.' );
+		}
+
+		if ( $delete_unknown && Utils\get_flag_value( $assoc_args, 'skip-delete', false ) ) {
+			WP_CLI::error( '--skip-delete cannot be used with --delete-unknown.' );
+		}
+
+		if ( $delete_unknown && Utils\get_flag_value( $assoc_args, 'update-attachment-refs', false ) ) {
+			WP_CLI::error( '--update-attachment-refs cannot be used with --delete-unknown.' );
 		}
 
 		// --only-missing is non-destructive: existing thumbnails must not be deleted before
