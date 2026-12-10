@@ -14,6 +14,33 @@ Feature: Manage WordPress attachments
       Success: Imported 1 of 1 items.
       """
 
+  Scenario: Import media with an invalid post ID
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --post_id=99999`
+    Then STDERR should contain:
+      """
+      Warning: Invalid --post_id
+      """
+    And STDOUT should contain:
+      """
+      Success: Imported 1 of 1 items.
+      """
+    And STDOUT should not contain:
+      """
+      attached to post
+      """
+    And the return code should be 0
+
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --post_id=abc`
+    Then STDERR should contain:
+      """
+      Warning: Invalid --post_id
+      """
+    And STDOUT should not contain:
+      """
+      attached to post
+      """
+    And the return code should be 0
+
   Scenario: Import media from remote URL with query string
     When I run `wp media import 'https://dummyimage.com/350x150.jpg?text=Foo'`
     Then STDOUT should contain:
