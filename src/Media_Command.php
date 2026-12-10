@@ -474,8 +474,9 @@ class Media_Command extends WP_CLI_Command {
 	 * @return void
 	 */
 	public function import( $args, $assoc_args = array() ) {
-		$assoc_args = wp_parse_args(
-			$assoc_args,
+		// Use array_merge() instead of wp_parse_args() so the inferred array shape
+		// does not depend on how the WordPress stubs type wp_parse_args().
+		$assoc_args = array_merge(
 			array(
 				'file_name'       => '',
 				'title'           => '',
@@ -484,10 +485,9 @@ class Media_Command extends WP_CLI_Command {
 				'desc'            => '',
 				'post_name'       => '',
 				'destination-dir' => '',
-			)
+			),
+			$assoc_args
 		);
-		// Since WordPress 7.2, the stubs type wp_parse_args() as array<array-key, mixed>.
-		/** @var array $assoc_args */
 
 		// Assume the most generic term
 		$noun = 'item';
