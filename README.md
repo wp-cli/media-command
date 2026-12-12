@@ -284,7 +284,7 @@ wp media regenerate [<attachment-id>...] [--image_size=<image_size>...] [--skip-
 		Only generate thumbnails for images missing image sizes.
 
 	[--delete-unknown]
-		Only delete thumbnails for old unregistered image sizes.
+		Only delete thumbnails for old unregistered image sizes. Cannot be combined with --image_size, --skip-delete, --only-missing, or --update-attachment-refs, as no thumbnails are regenerated in this mode.
 
 	[--update-attachment-refs]
 		Update references to regenerated thumbnails in post content.

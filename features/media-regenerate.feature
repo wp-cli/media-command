@@ -2064,6 +2064,70 @@ Feature: Regenerate WordPress attachments
     And the wp-content/uploads/large-image-125x125.jpg file should not exist
     And the wp-content/uploads/large-image-200x200.jpg file should not exist
 
+  Scenario: Regenerate rejects --delete-unknown combined with generation flags
+    Given download:
+      | path                        | url                                              |
+      | {CACHE_DIR}/large-image.jpg | http://wp-cli.github.io/behat-data/large-image.jpg     |
+    And a wp-content/mu-plugins/media-settings.php file:
+      """
+      <?php
+      add_action(
+          'after_setup_theme',
+          function () {
+              add_image_size( 'test1', 125, 125, true );
+          }
+      );
+      """
+    And I run `wp option update uploads_use_yearmonth_folders 0`
+
+    When I run `wp media import {CACHE_DIR}/large-image.jpg --title="My imported attachment" --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+    And the wp-content/uploads/large-image-125x125.jpg file should exist
+
+    # Unregister test1 so its thumbnail becomes an unknown image size.
+    Given a wp-content/mu-plugins/media-settings.php file:
+      """
+      <?php
+      add_action(
+          'after_setup_theme',
+          function () {
+              add_image_size( 'test2', 200, 200, true );
+          }
+      );
+      """
+
+    When I try `wp media regenerate {ATTACHMENT_ID} --only-missing --delete-unknown --yes`
+    Then STDERR should contain:
+      """
+      Error: The --delete-unknown flag cannot be combined with --only-missing
+      """
+    And the return code should be 1
+    And the wp-content/uploads/large-image-125x125.jpg file should exist
+
+    When I try `wp media regenerate {ATTACHMENT_ID} --delete-unknown --image_size=large --yes`
+    Then STDERR should contain:
+      """
+      Error: The --delete-unknown flag cannot be combined with --image_size
+      """
+    And the return code should be 1
+    And the wp-content/uploads/large-image-125x125.jpg file should exist
+
+    When I try `wp media regenerate {ATTACHMENT_ID} --delete-unknown --skip-delete --yes`
+    Then STDERR should contain:
+      """
+      Error: The --delete-unknown flag cannot be combined with --skip-delete
+      """
+    And the return code should be 1
+    And the wp-content/uploads/large-image-125x125.jpg file should exist
+
+    When I try `wp media regenerate {ATTACHMENT_ID} --delete-unknown --update-attachment-refs --yes`
+    Then STDERR should contain:
+      """
+      Error: The --delete-unknown flag cannot be combined with --update-attachment-refs
+      """
+    And the return code should be 1
+    And the wp-content/uploads/large-image-125x125.jpg file should exist
+
   @require-wp-4.3
   Scenario: Regenerate site-icon attachment preserves site-icon-specific image sizes
     Given download:

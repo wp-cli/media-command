@@ -86,7 +86,7 @@ class Media_Command extends WP_CLI_Command {
 	 * : Only generate thumbnails for images missing image sizes.
 	 *
 	 * [--delete-unknown]
-	 * : Only delete thumbnails for old unregistered image sizes.
+	 * : Only delete thumbnails for old unregistered image sizes. Cannot be combined with --image_size, --skip-delete, --only-missing, or --update-attachment-refs, as no thumbnails are regenerated in this mode.
 	 *
 	 * [--update-attachment-refs]
 	 * : Update references to regenerated thumbnails in post content.
@@ -164,6 +164,40 @@ class Media_Command extends WP_CLI_Command {
 			}
 		}
 
+		$skip_delete            = Utils\get_flag_value( $assoc_args, 'skip-delete', false );
+		$only_missing           = Utils\get_flag_value( $assoc_args, 'only-missing', false );
+		$delete_unknown         = Utils\get_flag_value( $assoc_args, 'delete-unknown', false );
+		$update_attachment_refs = Utils\get_flag_value( $assoc_args, 'update-attachment-refs', false );
+
+		if ( $delete_unknown ) {
+			// --delete-unknown is a terminal deletion mode: it deletes
+			// unregistered image sizes and regenerates nothing. Combining
+			// it with generation flags would silently ignore them (and, for
+			// --only-missing/--skip-delete, delete files the user asked to
+			// keep), so reject the combination before touching anything.
+			$incompatible = array();
+			if ( $image_sizes ) {
+				$incompatible[] = '--image_size';
+			}
+			if ( $skip_delete ) {
+				$incompatible[] = '--skip-delete';
+			}
+			if ( $only_missing ) {
+				$incompatible[] = '--only-missing';
+			}
+			if ( $update_attachment_refs ) {
+				$incompatible[] = '--update-attachment-refs';
+			}
+			if ( $incompatible ) {
+				WP_CLI::error(
+					sprintf(
+						'The --delete-unknown flag cannot be combined with %s, as no thumbnails are regenerated when deleting unknown image sizes.',
+						implode( ', ', $incompatible )
+					)
+				);
+			}
+		}
+
 		if ( empty( $args ) ) {
 			if ( $image_sizes ) {
 				WP_CLI::confirm(
@@ -178,18 +212,9 @@ class Media_Command extends WP_CLI_Command {
 			}
 		}
 
-		$skip_delete  = Utils\get_flag_value( $assoc_args, 'skip-delete', false );
-		$only_missing = Utils\get_flag_value( $assoc_args, 'only-missing', false );
 		if ( $only_missing ) {
 			$skip_delete = true;
 		}
-
-		$delete_unknown = Utils\get_flag_value( $assoc_args, 'delete-unknown', false );
-		if ( $delete_unknown ) {
-			$skip_delete = false;
-		}
-
-		$update_attachment_refs = Utils\get_flag_value( $assoc_args, 'update-attachment-refs', false );
 
 		$additional_mime_types = array();
 
