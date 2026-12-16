@@ -2022,6 +2022,63 @@ Feature: Regenerate WordPress attachments
       large-image-scaled-e0000000000000.jpg
       """
 
+  Scenario: Reject conflicting flags before confirmation or attachment lookup
+    Given a wp-content/mu-plugins/log-attachment-query.php file:
+      """
+      <?php
+      add_action(
+          'pre_get_posts',
+          function ( $query ) {
+              if ( 'attachment' === $query->get( 'post_type' ) && 'ids' === $query->get( 'fields' ) ) {
+                  WP_CLI::log( 'Attachment lookup started.' );
+              }
+          }
+      );
+      """
+
+    When I try `wp media regenerate --only-missing --delete-unknown`
+    Then STDERR should be:
+      """
+      Error: --only-missing and --delete-unknown cannot be used together.
+      """
+    And STDOUT should be empty
+    And the return code should be 1
+
+    When I try `wp media regenerate --delete-unknown --image_size=thumbnail`
+    Then STDERR should be:
+      """
+      Error: --image_size cannot be used with --delete-unknown.
+      """
+    And STDOUT should be empty
+    And the return code should be 1
+
+    When I try `wp media regenerate --delete-unknown --skip-delete`
+    Then STDERR should be:
+      """
+      Error: --skip-delete cannot be used with --delete-unknown.
+      """
+    And STDOUT should be empty
+    And the return code should be 1
+
+    When I try `wp media regenerate --delete-unknown --update-attachment-refs`
+    Then STDERR should be:
+      """
+      Error: --update-attachment-refs cannot be used with --delete-unknown.
+      """
+    And STDOUT should be empty
+    And the return code should be 1
+
+    When I try `wp media regenerate --only-missing --image_size=thumbnail --yes`
+    Then STDOUT should be:
+      """
+      Attachment lookup started.
+      """
+    And STDERR should be:
+      """
+      Warning: No images found.
+      """
+    And the return code should be 0
+
   Scenario: Only delete missing image sizes
     Given download:
       | path                        | url                                              |
