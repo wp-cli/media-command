@@ -57,6 +57,9 @@ Feature: List image sizes
           'after_setup_theme',
           function () {
               add_image_size( 'foo-bar-thumb', 50, 50, true );
+              add_image_size( 'foo-bar-positioned', 300, 200, array( 'left', 'top' ) );
+              add_image_size( 'foo-bar-zero-width', 0, 200, true );
+              add_image_size( 'foo-bar-zero-height', 300, 0, true );
           }
       );
       """
@@ -64,15 +67,18 @@ Feature: List image sizes
 
     When I run `wp media image-size`
     Then STDOUT should be a table containing rows:
-      | name           | width     | height    | crop   | ratio |
-      | full           |           |           | N/A    | N/A   |
-      | 2048x2048      | 2048      | 2048      | soft   | N/A   |
-      | post-thumbnail | 1568      | 9999      | soft   | N/A   |
-      | large          | 1024      | 1024      | soft   | N/A   |
-      | medium_large   | 768       | 0         | soft   | N/A   |
-      | medium         | 300       | 300       | soft   | N/A   |
-      | thumbnail      | 150       | 150       | hard   | 1:1   |
-      | foo-bar-thumb  | 50        | 50        | hard   | 1:1   |
+      | name               | width     | height    | crop   | ratio |
+      | full               |           |           | N/A    | N/A   |
+      | 2048x2048          | 2048      | 2048      | soft   | N/A   |
+      | post-thumbnail     | 1568      | 9999      | soft   | N/A   |
+      | large              | 1024      | 1024      | soft   | N/A   |
+      | medium_large       | 768       | 0         | soft   | N/A   |
+      | medium             | 300       | 300       | soft   | N/A   |
+      | thumbnail          | 150       | 150       | hard   | 1:1   |
+      | foo-bar-thumb      | 50        | 50        | hard   | 1:1   |
+      | foo-bar-positioned | 300       | 200       | hard   | 3:2   |
+      | foo-bar-zero-width | 0         | 200       | hard   | 0:200 |
+      | foo-bar-zero-height | 300      | 0         | hard   | 300:0 |
     And STDERR should be empty
 
     When I run `wp media image-size --format=csv`

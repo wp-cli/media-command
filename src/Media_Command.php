@@ -502,13 +502,13 @@ class Media_Command extends WP_CLI_Command {
 
 		$porcelain = Utils\get_flag_value( $assoc_args, 'porcelain' );
 
+		$post_id = 0;
 		if ( isset( $assoc_args['post_id'] ) ) {
-			if ( ! get_post( $assoc_args['post_id'] ) ) {
+			$post_id = (int) $assoc_args['post_id'];
+			if ( $post_id <= 0 || ! get_post( $post_id ) ) {
 				WP_CLI::warning( 'Invalid --post_id' );
-				$assoc_args['post_id'] = false;
+				$post_id = 0;
 			}
-		} else {
-			$assoc_args['post_id'] = false;
 		}
 
 		$destdir               = Utils\get_flag_value( $assoc_args, 'destination-dir' );
@@ -726,7 +726,7 @@ class Media_Command extends WP_CLI_Command {
 				$post_array['post_mime_type'] = $wp_filetype['type'];
 				$post_array['post_status']    = 'inherit';
 
-				$success = wp_insert_attachment( $post_array, $file, $assoc_args['post_id'] );
+				$success = wp_insert_attachment( $post_array, $file, $post_id );
 				if ( is_wp_error( $success ) ) {
 					WP_CLI::warning(
 						sprintf(
@@ -747,7 +747,7 @@ class Media_Command extends WP_CLI_Command {
 
 				// Deletes the temporary file.
 
-				$success = media_handle_sideload( $file_array, $assoc_args['post_id'], $assoc_args['title'], $post_array );
+				$success = media_handle_sideload( $file_array, $post_id, $assoc_args['title'], $post_array );
 				if ( is_wp_error( $success ) ) {
 					WP_CLI::warning(
 						sprintf(
@@ -767,8 +767,8 @@ class Media_Command extends WP_CLI_Command {
 			}
 
 			// Set as featured image, if --post_id and --featured_image are set
-			if ( $assoc_args['post_id'] && Utils\get_flag_value( $assoc_args, 'featured_image' ) ) {
-				update_post_meta( $assoc_args['post_id'], '_thumbnail_id', $success );
+			if ( $post_id && Utils\get_flag_value( $assoc_args, 'featured_image' ) ) {
+				update_post_meta( $post_id, '_thumbnail_id', $success );
 			}
 
 			$attachment_success_text = '';
@@ -776,15 +776,15 @@ class Media_Command extends WP_CLI_Command {
 				$attachment_success_text .= " with file name {$name}";
 			}
 
-			if ( $assoc_args['post_id'] ) {
-				$attachment_success_text = " and attached to post {$assoc_args['post_id']}";
+			if ( $post_id ) {
+				$attachment_success_text .= " and attached to post {$post_id}";
 				if ( Utils\get_flag_value( $assoc_args, 'featured_image' ) ) {
 					$attachment_success_text .= ' as featured image';
 				}
 			}
 
 			if ( $porcelain ) {
-				if ( 'url' === strtolower( $porcelain ) ) {
+				if ( is_string( $porcelain ) && 'url' === strtolower( $porcelain ) ) {
 					$file_location = $this->get_real_attachment_url( $success );
 					if ( $file_location ) {
 						WP_CLI::line( $file_location );
@@ -1071,11 +1071,11 @@ class Media_Command extends WP_CLI_Command {
 	 */
 	private function get_ratio( $width, $height ) {
 		if ( 0 === $height ) {
-			return "0:{$width}";
+			return "{$width}:0";
 		}
 
 		if ( 0 === $width ) {
-			return "{$height}:0";
+			return "0:{$height}";
 		}
 
 		$gcd          = $this->gcd( $width, $height );
@@ -1934,12 +1934,18 @@ class Media_Command extends WP_CLI_Command {
 		foreach ( $all_sizes as $size => $size_args ) {
 			$crop = filter_var( $size_args['crop'], FILTER_VALIDATE_BOOLEAN );
 
+			// WordPress treats any non-empty crop value, including an array of
+			// positions such as array( 'left', 'top' ), as a hard crop.
+			if ( is_array( $size_args['crop'] ) ) {
+				$crop = ! empty( $size_args['crop'] );
+			}
+
 			$image_sizes[] = array(
 				'name'   => $size,
 				'width'  => $size_args['width'],
 				'height' => $size_args['height'],
-				'crop'   => empty( $crop ) || is_array( $size_args['crop'] ) ? 'soft' : 'hard',
-				'ratio'  => empty( $crop ) || is_array( $size_args['crop'] ) ? 'N/A' : $this->get_ratio( $size_args['width'], $size_args['height'] ),
+				'crop'   => empty( $crop ) ? 'soft' : 'hard',
+				'ratio'  => empty( $crop ) ? 'N/A' : $this->get_ratio( $size_args['width'], $size_args['height'] ),
 			);
 		}
 
@@ -2375,8 +2381,20 @@ class Media_Command extends WP_CLI_Command {
 
 		$extension = pathinfo( $basename, PATHINFO_EXTENSION );
 
-		// Strip any extension from the slug to prevent double extensions
-		$slug_without_ext = preg_replace( '/\.[^.]+$/', '', $slug );
+		if ( '' === $extension ) {
+			WP_CLI::warning( "Ignoring custom file name '$slug': the source file '$basename' has no extension." );
+			return $basename;
+		}
+
+		// Strip any extension from the slug to prevent double extensions, and
+		// drop any dots or whitespace left at either end.
+		$slug_without_ext = (string) preg_replace( '/\.[^.]+$/', '', $slug );
+		$slug_without_ext = trim( $slug_without_ext, ". \t\n\r\0\x0B" );
+
+		if ( '' === $slug_without_ext ) {
+			WP_CLI::warning( "Ignoring custom file name '$slug': it has no name before the extension." );
+			return $basename;
+		}
 
 		return $slug_without_ext . '.' . $extension;
 	}
