@@ -225,7 +225,7 @@ Feature: Regenerate WordPress attachments
     And the wp-content/uploads/large-image-125x125.jpg file should exist
     And the wp-content/uploads/large-image-200x200.jpg file should exist
 
-  @require-wp-4.7.3 @require-extension-imagick @require-bin-gs
+  @require-extension-imagick @require-bin-gs
   Scenario: Delete existing thumbnails when media including PDF is regenerated
     Given download:
       | path                              | url                                                   |
@@ -285,7 +285,7 @@ Feature: Regenerate WordPress attachments
     And the wp-content/uploads/minimal-us-letter-pdf-125x125.jpg file should not exist
     And the wp-content/uploads/minimal-us-letter-pdf-200x200.jpg file should exist
 
-  @require-wp-4.7.3 @require-extension-imagick @require-bin-gs
+  @require-extension-imagick @require-bin-gs
   Scenario: Skip deletion of existing thumbnails when media including PDF is regenerated
     Given download:
       | path                              | url                                                   |
@@ -590,7 +590,7 @@ Feature: Regenerate WordPress attachments
     And the wp-content/uploads/canola-500x500.jpg file should not exist
     And the wp-content/uploads/canola-400x400.jpg file should exist
 
-  @require-wp-4.7.3 @require-extension-imagick @require-bin-gs
+  @require-extension-imagick @require-bin-gs
   Scenario: Only regenerate PDF previews that are missing if the size should exist
     Given download:
       | path                              | url                                                   |
@@ -638,7 +638,7 @@ Feature: Regenerate WordPress attachments
 
   # WP < 4.2 produced thumbnails duplicating original, https://core.trac.wordpress.org/ticket/31296
   # WP 5.3 alpha contains a bug where duplicate resizes are being stored: https://core.trac.wordpress.org/ticket/32437
-  @require-wp-4.2 @less-than-wp-5.3
+  @less-than-wp-5.3
   Scenario: Only regenerate images that are missing if it has thumbnails
     Given download:
       | path                             | url                                               |
@@ -1001,7 +1001,7 @@ Feature: Regenerate WordPress attachments
       {SCALED_CHECKSUM}
       """
 
-  @require-wp-4.7.3 @require-extension-imagick @require-bin-gs
+  @require-extension-imagick @require-bin-gs
   Scenario: Regenerate a specific image size for a PDF attachment
     Given download:
       | path                              | url                                                   |
@@ -1287,7 +1287,6 @@ Feature: Regenerate WordPress attachments
       """
     And STDERR should be empty
 
-  @require-wp-4.7.3
   Scenario: Regenerating PDFs when thumbnails disabled should be marked as skipped and not produce PHP notices
     Given download:
       | path                              | url                                                |
@@ -1365,7 +1364,7 @@ Feature: Regenerate WordPress attachments
       """
     And STDERR should be empty
 
-  @require-wp-4.7.3 @require-extension-imagick @require-bin-gs
+  @require-extension-imagick @require-bin-gs
   Scenario: Regenerating PDFs when thumbnails enabled on import but disabled on regeneration
     Given download:
       | path                              | url                                                |
@@ -1433,7 +1432,7 @@ Feature: Regenerate WordPress attachments
       """
     And STDERR should be empty
 
-  @require-wp-4.7.3 @require-extension-imagick @require-bin-gs
+  @require-extension-imagick @require-bin-gs
   Scenario: Regenerating PDFs when thumbnails disabled on import but enabled on regeneration
     Given download:
       | path                              | url                                                |
@@ -1503,7 +1502,7 @@ Feature: Regenerate WordPress attachments
 
   # Video cover support requires ID3 library 1.9.9, updated WP 4.3 https://core.trac.wordpress.org/ticket/32806
   # Currently throwing notice on PHP 7.4+: https://core.trac.wordpress.org/ticket/49945
-  @require-wp-4.3 @less-than-php-7.4 @less-than-wp-5.5
+  @less-than-php-7.4 @less-than-wp-5.5
   Scenario: Regenerating video with thumbnail
     Given download:
       | path                                        | url                                                          |
@@ -1713,7 +1712,7 @@ Feature: Regenerate WordPress attachments
     # Note in this case regenerate is destructive.
     And the wp-content/uploads/white-160-square-150x150.bmp file should not exist
 
-  @require-wp-4.7.3 @require-extension-imagick @require-bin-gs
+  @require-extension-imagick @require-bin-gs
   Scenario: Regenerating melange with batch results: regenerated (and not needing regeneration), skipped, failed
     Given download:
       | path                                     | url                                                       |
@@ -2064,7 +2063,6 @@ Feature: Regenerate WordPress attachments
     And the wp-content/uploads/large-image-125x125.jpg file should not exist
     And the wp-content/uploads/large-image-200x200.jpg file should not exist
 
-  @require-wp-4.3
   Scenario: Regenerate site-icon attachment preserves site-icon-specific image sizes
     Given download:
       | path                        | url                                          |

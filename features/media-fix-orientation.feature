@@ -3,7 +3,6 @@ Feature: Fix WordPress attachments orientation
   Background:
     Given a WP install
 
-  @require-wp-4.0
   Scenario: Try to fix orientation for all images while none exists
     When I try `wp media fix-orientation`
     Then STDERR should be:
@@ -12,7 +11,7 @@ Feature: Fix WordPress attachments orientation
       """
 
   # On WP 5.3+, images are auto-rotated by WordPress during import, so fix-orientation reports them as already fixed.
-  @require-extension-exif @require-wp-4.0 @less-than-wp-5.3
+  @require-extension-exif @less-than-wp-5.3
   Scenario: Fix orientation for all images
     Given download:
       | path                             | url                                                                            |
@@ -96,7 +95,7 @@ Feature: Fix WordPress attachments orientation
       """
 
   # On WP 5.3+, images are auto-rotated by WordPress during import, so fix-orientation reports them as already fixed.
-  @require-extension-exif @require-wp-4.0 @less-than-wp-5.3
+  @require-extension-exif @less-than-wp-5.3
   Scenario: Fix orientation for single image
     Given download:
       | path                             | url                                                                            |
@@ -122,7 +121,7 @@ Feature: Fix WordPress attachments orientation
   # This specifically tests the Imagick flip-only path (orientations 2, 4) where
   # WP_Image_Editor_Imagick::flip() does not update the EXIF orientation tag, requiring
   # explicit metadata normalization after the fix.
-  @require-extension-exif @require-extension-imagick @require-wp-4.0 @less-than-wp-5.3
+  @require-extension-exif @require-extension-imagick @less-than-wp-5.3
   Scenario: Fix flip-only orientation with Imagick
     Given download:
       | path                         | url                                                                            |
@@ -165,7 +164,6 @@ Feature: Fix WordPress attachments orientation
       Success: Images already fixed.
       """
 
-  @require-wp-4.0
   Scenario: Fix orientation for non existent image
     When I try `wp media fix-orientation 9999`
     Then STDERR should be:
