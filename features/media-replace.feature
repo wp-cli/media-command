@@ -309,6 +309,27 @@ Feature: Replace WordPress attachment files
       """
     And the return code should be 1
 
+  @skip-windows
+  Scenario: Refuse an in-place replacement through a symlinked uploads subdirectory
+    Given download:
+      | path                   | url                                           |
+      | {CACHE_DIR}/canola.jpg | http://wp-cli.github.io/behat-data/canola.jpg |
+    And an empty outside-uploads directory
+    And I run `wp option update uploads_use_yearmonth_folders 0`
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+
+    When I run `ln -s "{RUN_DIR}/outside-uploads" wp-content/uploads/linked`
+    And I run `wp post meta update {ATTACHMENT_ID} _wp_attached_file linked/nested/canola.jpg`
+    And I try `wp media replace {ATTACHMENT_ID} {CACHE_DIR}/canola.jpg`
+    Then STDERR should contain:
+      """
+      The attachment path is outside the uploads directory.
+      """
+    And the return code should be 1
+    And the outside-uploads/nested directory should not exist
+
   Scenario: Refuse a replacement rejected by the sideload prefilter
     Given download:
       | path                   | url                                          |
@@ -596,6 +617,29 @@ Feature: Replace WordPress attachment files
       100x75
       """
 
+  Scenario: Keep the temporary file when the sideload prefilter returns an equivalent path
+    Given download:
+      | path                   | url                                           |
+      | {CACHE_DIR}/canola.jpg | http://wp-cli.github.io/behat-data/canola.jpg |
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+
+    Given a wp-content/mu-plugins/same-path.php file:
+      """
+      <?php
+      add_filter( 'wp_handle_sideload_prefilter', function ( $file ) {
+          $file['tmp_name'] = dirname( $file['tmp_name'] ) . '/./' . basename( $file['tmp_name'] );
+          return $file;
+      } );
+      """
+
+    When I run `wp media replace {ATTACHMENT_ID} {CACHE_DIR}/canola.jpg`
+    Then STDOUT should contain:
+      """
+      Success: Replaced 1 of 1 attachments.
+      """
+
   @require-wp-5.8
   Scenario: Keep the file type of a scaled image path when WordPress converts the replacement
     Given download:
@@ -782,4 +826,40 @@ Feature: Replace WordPress attachment files
       """
 
     And the wp-content/uploads/{OLD_FILE} file should exist
+    And the wp-content/uploads/large-image.jpg file should exist
+    And the wp-content/uploads/large-image-1024x768.jpg file should exist
+
+  Scenario: Keep previous thumbnails when saving updated attachment metadata fails
+    Given download:
+      | path                        | url                                                |
+      | {CACHE_DIR}/large-image.jpg | http://wp-cli.github.io/behat-data/large-image.jpg |
+      | {CACHE_DIR}/canola.jpg      | http://wp-cli.github.io/behat-data/canola.jpg      |
+    And I run `wp option update uploads_use_yearmonth_folders 0`
+
+    When I run `wp media import {CACHE_DIR}/large-image.jpg --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+    And the wp-content/uploads/large-image-1024x768.jpg file should exist
+
+    Given a wp-content/mu-plugins/block-meta-update.php file:
+      """
+      <?php
+      add_filter(
+          'update_post_metadata',
+          function ( $check, $object_id, $meta_key ) {
+              if ( '_wp_attachment_metadata' === $meta_key ) {
+                  return false;
+              }
+              return $check;
+          },
+          10,
+          3
+      );
+      """
+
+    When I try `wp media replace {ATTACHMENT_ID} {CACHE_DIR}/canola.jpg`
+    Then STDERR should contain:
+      """
+      Warning: Could not confirm updated metadata or file path for attachment ID {ATTACHMENT_ID}; keeping previous files.
+      """
+    And the return code should be 0
     And the wp-content/uploads/large-image-1024x768.jpg file should exist

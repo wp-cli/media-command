@@ -991,34 +991,56 @@ class Media_Command extends WP_CLI_Command {
 
 		if ( is_array( $new_metadata ) && ! empty( $new_metadata ) && ! $metadata_incomplete ) {
 			if ( $preserve_path ) {
-				$new_metadata = $this->reconcile_attachment_path( $attachment_id, $new_metadata, $old_attached_path, $write_path );
+				$new_metadata = $this->reconcile_attachment_path( $attachment_id, $new_metadata, $old_attached_path, $write_path, $skip_delete );
 			}
-			wp_update_attachment_metadata( $attachment_id, $new_metadata );
+			$metadata_updated = wp_update_attachment_metadata( $attachment_id, $new_metadata );
 
-			// Clean up the previous files only now that the replacement succeeded.
+			// Clean up the previous files only now that the replacement and metadata writes succeeded.
 			if ( ! $skip_delete ) {
-				$keep_paths = $this->get_metadata_paths( $new_metadata );
+				$stored_metadata = wp_get_attachment_metadata( $attachment_id, true );
+				// wp_update_attachment_metadata() returns false both on failure and when the stored value is unchanged.
+				$metadata_saved = false !== $metadata_updated
+					|| $stored_metadata === $new_metadata
+					|| wp_unslash( $new_metadata ) === $stored_metadata;
 
-				if ( $preserve_path ) {
-					// Never delete the file behind the attachment's existing URL, even if
-					// moving the replacement onto it failed.
-					$keep_paths[] = wp_normalize_path( $old_attached_path );
-				}
+				$uploads           = wp_get_upload_dir();
+				$expected_attached = ( ! empty( $uploads['basedir'] ) && ! empty( $new_metadata['file'] ) && is_string( $new_metadata['file'] ) )
+					? wp_normalize_path( $uploads['basedir'] . '/' . $new_metadata['file'] )
+					: wp_normalize_path( $write_path );
+				$stored_attached   = get_attached_file( $attachment_id, true );
+				$attached_saved    = is_string( $stored_attached ) && wp_normalize_path( $stored_attached ) === $expected_attached;
 
-				if ( is_array( $old_metadata ) && $has_old_path ) {
-					$this->remove_old_images( $old_metadata, $old_attached_path, array(), $keep_paths );
-				}
+				if ( ! $metadata_saved || ! $attached_saved ) {
+					WP_CLI::warning(
+						sprintf(
+							'Could not confirm updated metadata or file path for attachment ID %d; keeping previous files.',
+							$attachment_id
+						)
+					);
+				} else {
+					$keep_paths = $this->get_metadata_paths( $new_metadata );
 
-				// Delete the previous full-size files to avoid leaving orphans behind.
-				$old_paths = array( wp_normalize_path( (string) $old_attached_path ) );
-				if ( is_string( $old_original_path ) ) {
-					$old_paths[] = wp_normalize_path( $old_original_path );
-				}
+					if ( $preserve_path ) {
+						// Never delete the file behind the attachment's existing URL, even if
+						// moving the replacement onto it failed.
+						$keep_paths[] = wp_normalize_path( $old_attached_path );
+					}
 
-				$write_path_normalized = wp_normalize_path( $write_path );
-				foreach ( array_unique( $old_paths ) as $old_path ) {
-					if ( ! in_array( $old_path, $keep_paths, true ) && $old_path !== $write_path_normalized && file_exists( $old_path ) ) {
-						@unlink( $old_path );
+					if ( is_array( $old_metadata ) && $has_old_path ) {
+						$this->remove_old_images( $old_metadata, $old_attached_path, array(), $keep_paths );
+					}
+
+					// Delete the previous full-size files to avoid leaving orphans behind.
+					$old_paths = array( wp_normalize_path( (string) $old_attached_path ) );
+					if ( is_string( $old_original_path ) ) {
+						$old_paths[] = wp_normalize_path( $old_original_path );
+					}
+
+					$write_path_normalized = wp_normalize_path( $write_path );
+					foreach ( array_unique( $old_paths ) as $old_path ) {
+						if ( ! in_array( $old_path, $keep_paths, true ) && $old_path !== $write_path_normalized && file_exists( $old_path ) ) {
+							@unlink( $old_path );
+						}
 					}
 				}
 			}
@@ -1094,7 +1116,11 @@ class Media_Command extends WP_CLI_Command {
 
 		// A filter may hand back a processed copy of the file under a new name.
 		if ( is_array( $file_array ) && ! empty( $file_array['tmp_name'] ) && is_string( $file_array['tmp_name'] ) && $file_array['tmp_name'] !== $tempfile ) {
-			@unlink( $tempfile );
+			$resolved_new = realpath( $file_array['tmp_name'] );
+			$is_same_file = false !== $resolved_new && realpath( $tempfile ) === $resolved_new;
+			if ( ! $is_same_file ) {
+				@unlink( $tempfile );
+			}
 			$tempfile = $file_array['tmp_name'];
 			if ( ! is_file( $tempfile ) ) {
 				WP_CLI::error( "Failed to process file '{$orig_filename}': The file returned by the wp_handle_sideload_prefilter filter does not exist." );
@@ -1254,9 +1280,44 @@ class Media_Command extends WP_CLI_Command {
 			return false;
 		}
 
-		$basedir = trailingslashit( wp_normalize_path( $uploads['basedir'] ) );
+		$normalized_path = wp_normalize_path( $path );
+		$basedir         = trailingslashit( wp_normalize_path( $uploads['basedir'] ) );
 
-		return 0 === strpos( wp_normalize_path( $path ), $basedir );
+		if ( 0 !== strpos( $normalized_path, $basedir ) ) {
+			return false;
+		}
+
+		// When the uploads root does not exist yet (and is not a symlink), nothing
+		// beneath it can be a symlink escaping it; wp_mkdir_p() will create it.
+		if ( ! file_exists( $uploads['basedir'] ) && ! is_link( $uploads['basedir'] ) ) {
+			return true;
+		}
+
+		$real_basedir = realpath( $uploads['basedir'] );
+		if ( false === $real_basedir ) {
+			return false;
+		}
+		$real_basedir = untrailingslashit( wp_normalize_path( $real_basedir ) );
+
+		// Resolve the nearest existing ancestor so a symlinked subdirectory (including
+		// a dangling symlink or one above not-yet-created folders) cannot escape uploads.
+		$ancestor = dirname( $normalized_path );
+		while ( ! file_exists( $ancestor ) && ! is_link( $ancestor ) ) {
+			$parent = dirname( $ancestor );
+			if ( $parent === $ancestor ) {
+				return false;
+			}
+			$ancestor = $parent;
+		}
+
+		$real_ancestor = realpath( $ancestor );
+		if ( false === $real_ancestor ) {
+			return false;
+		}
+		$real_ancestor = untrailingslashit( wp_normalize_path( $real_ancestor ) );
+
+		return $real_ancestor === $real_basedir
+			|| 0 === strpos( $real_ancestor, $real_basedir . '/' );
 	}
 
 	/**
@@ -1311,9 +1372,10 @@ class Media_Command extends WP_CLI_Command {
 	 * @param array  $metadata       Generated attachment metadata.
 	 * @param string $canonical_path Absolute path the attachment should keep.
 	 * @param string $write_path     Absolute path the replacement was written to.
+	 * @param bool   $skip_delete    Whether to keep the source file after copying it onto the canonical path.
 	 * @return array Updated attachment metadata.
 	 */
-	private function reconcile_attachment_path( $attachment_id, $metadata, $canonical_path, $write_path ) {
+	private function reconcile_attachment_path( $attachment_id, $metadata, $canonical_path, $write_path, $skip_delete = false ) {
 		$uploads = wp_get_upload_dir();
 		if ( empty( $uploads['basedir'] ) || empty( $metadata['file'] ) || ! is_string( $metadata['file'] ) ) {
 			return $metadata;
@@ -1381,8 +1443,10 @@ class Media_Command extends WP_CLI_Command {
 			return $metadata;
 		}
 
-		// The generated file now lives at the canonical path; remove the duplicate.
-		@unlink( $generated_path );
+		// The generated file now lives at the canonical path; remove the duplicate unless --skip-delete is set.
+		if ( ! $skip_delete ) {
+			@unlink( $generated_path );
+		}
 
 		$metadata['file'] = $canonical_rel;
 		$metadata         = $this->set_file_dimensions( $metadata, $canonical_path );
