@@ -992,6 +992,15 @@ class Media_Command extends WP_CLI_Command {
 		if ( is_array( $new_metadata ) && ! empty( $new_metadata ) && ! $metadata_incomplete ) {
 			if ( $preserve_path ) {
 				$new_metadata = $this->reconcile_attachment_path( $attachment_id, $new_metadata, $old_attached_path, $write_path, $skip_delete );
+				if ( is_wp_error( $new_metadata ) ) {
+					if ( file_exists( $old_attached_path ) ) {
+						update_attached_file( $attachment_id, $old_attached_path );
+						if ( is_array( $old_metadata ) ) {
+							wp_update_attachment_metadata( $attachment_id, $old_metadata );
+						}
+					}
+					WP_CLI::error( $new_metadata->get_error_message() );
+				}
 			}
 			$metadata_updated = wp_update_attachment_metadata( $attachment_id, $new_metadata );
 
@@ -999,9 +1008,10 @@ class Media_Command extends WP_CLI_Command {
 			if ( ! $skip_delete ) {
 				$stored_metadata = wp_get_attachment_metadata( $attachment_id, true );
 				// wp_update_attachment_metadata() returns false both on failure and when the stored value is unchanged.
-				$metadata_saved = false !== $metadata_updated
-					|| $stored_metadata === $new_metadata
+				$metadata_matches = $stored_metadata === $new_metadata
 					|| wp_unslash( $new_metadata ) === $stored_metadata;
+				$metadata_saved   = $metadata_matches
+					|| ( false !== $metadata_updated && is_array( $stored_metadata ) && ! empty( $stored_metadata['file'] ) && is_string( $stored_metadata['file'] ) );
 
 				$uploads           = wp_get_upload_dir();
 				$expected_attached = ( ! empty( $uploads['basedir'] ) && ! empty( $new_metadata['file'] ) && is_string( $new_metadata['file'] ) )
@@ -1019,6 +1029,10 @@ class Media_Command extends WP_CLI_Command {
 					);
 				} else {
 					$keep_paths = $this->get_metadata_paths( $new_metadata );
+					if ( is_array( $stored_metadata ) ) {
+						// Also protect any files still referenced after wp_update_attachment_metadata filters ran.
+						$keep_paths = array_unique( array_merge( $keep_paths, $this->get_metadata_paths( $stored_metadata ) ) );
+					}
 
 					if ( $preserve_path ) {
 						// Never delete the file behind the attachment's existing URL, even if
@@ -1373,7 +1387,7 @@ class Media_Command extends WP_CLI_Command {
 	 * @param string $canonical_path Absolute path the attachment should keep.
 	 * @param string $write_path     Absolute path the replacement was written to.
 	 * @param bool   $skip_delete    Whether to keep the source file after copying it onto the canonical path.
-	 * @return array Updated attachment metadata.
+	 * @return array|WP_Error Updated attachment metadata, or WP_Error if moving onto the canonical path failed.
 	 */
 	private function reconcile_attachment_path( $attachment_id, $metadata, $canonical_path, $write_path, $skip_delete = false ) {
 		$uploads = wp_get_upload_dir();
@@ -1431,16 +1445,15 @@ class Media_Command extends WP_CLI_Command {
 		 * keep working.
 		 */
 		if ( ! $this->move_into_format( $generated_path, $canonical_path ) ) {
-			WP_CLI::warning(
+			return new WP_Error(
+				'wp_cli_media_replace_move_failed',
 				sprintf(
-					"Unable to move the replacement file for attachment %d to its existing path '%s'. The attachment now uses '%s'.",
+					"Unable to move the replacement file for attachment %d to its existing path '%s'. The replacement file was written to '%s'.",
 					$attachment_id,
 					$canonical_path,
 					$generated_path
 				)
 			);
-
-			return $metadata;
 		}
 
 		// The generated file now lives at the canonical path; remove the duplicate unless --skip-delete is set.

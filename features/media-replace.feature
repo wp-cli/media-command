@@ -863,3 +863,87 @@ Feature: Replace WordPress attachment files
       """
     And the return code should be 0
     And the wp-content/uploads/large-image-1024x768.jpg file should exist
+
+  Scenario: Keep a previous thumbnail retained by the wp_update_attachment_metadata filter
+    Given download:
+      | path                        | url                                                |
+      | {CACHE_DIR}/large-image.jpg | http://wp-cli.github.io/behat-data/large-image.jpg |
+      | {CACHE_DIR}/canola.jpg      | http://wp-cli.github.io/behat-data/canola.jpg      |
+    And I run `wp option update uploads_use_yearmonth_folders 0`
+
+    When I run `wp media import {CACHE_DIR}/large-image.jpg --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+    And the wp-content/uploads/large-image-1024x768.jpg file should exist
+
+    Given a wp-content/mu-plugins/keep-large-size.php file:
+      """
+      <?php
+      add_filter(
+          'wp_update_attachment_metadata',
+          function ( $data, $attachment_id ) {
+              $previous = wp_get_attachment_metadata( $attachment_id, true );
+              if ( is_array( $data ) && is_array( $previous ) && isset( $previous['sizes']['large'] ) && ! isset( $data['sizes']['large'] ) ) {
+                  $data['sizes']['large'] = $previous['sizes']['large'];
+              }
+              return $data;
+          },
+          10,
+          2
+      );
+      """
+
+    When I run `wp media replace {ATTACHMENT_ID} {CACHE_DIR}/canola.jpg`
+    Then STDOUT should contain:
+      """
+      Success: Replaced 1 of 1 attachments.
+      """
+    And the wp-content/uploads/large-image-1024x768.jpg file should exist
+
+  @require-wp-5.3
+  Scenario: Fail without deleting old files when moving a replacement onto a scaled path fails
+    Given download:
+      | path                        | url                                                |
+      | {CACHE_DIR}/large-image.jpg | http://wp-cli.github.io/behat-data/large-image.jpg |
+      | {CACHE_DIR}/canola.jpg      | http://wp-cli.github.io/behat-data/canola.jpg      |
+    And I run `wp option update uploads_use_yearmonth_folders 0`
+
+    When I run `wp media import {CACHE_DIR}/large-image.jpg --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+    And the wp-content/uploads/large-image-1024x768.jpg file should exist
+
+    When I run `wp post meta get {ATTACHMENT_ID} _wp_attached_file`
+    Then save STDOUT as {OLD_FILE}
+
+    Given a wp-content/mu-plugins/fail-reconcile-move.php file:
+      """
+      <?php
+      add_filter(
+          'wp_generate_attachment_metadata',
+          function ( $metadata ) {
+              $uploads = wp_get_upload_dir();
+              copy( $uploads['basedir'] . '/' . $metadata['file'], $uploads['basedir'] . '/large-image-alt.png' );
+              $metadata['file'] = 'large-image-alt.png';
+              add_filter( 'wp_image_editors', '__return_empty_array', PHP_INT_MAX );
+              return $metadata;
+          }
+      );
+      """
+
+    When I try `wp media replace {ATTACHMENT_ID} {CACHE_DIR}/canola.jpg`
+    Then STDERR should contain:
+      """
+      Unable to move the replacement file for attachment {ATTACHMENT_ID}
+      """
+    And STDERR should contain:
+      """
+      large-image-alt.png
+      """
+    And the return code should be 1
+    And the wp-content/uploads/{OLD_FILE} file should exist
+    And the wp-content/uploads/large-image-1024x768.jpg file should exist
+
+    When I run `wp post meta get {ATTACHMENT_ID} _wp_attached_file`
+    Then STDOUT should be:
+      """
+      {OLD_FILE}
+      """
