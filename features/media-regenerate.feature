@@ -2021,32 +2021,44 @@ Feature: Regenerate WordPress attachments
       large-image-scaled-e0000000000000.jpg
       """
 
-  Scenario: Reject conflicting flags before confirmation or attachment lookup
-    Given a wp-content/mu-plugins/log-attachment-query.php file:
+  Scenario: Reject conflicting flags before deleting unknown image sizes
+    Given download:
+      | path                        | url                                                |
+      | {CACHE_DIR}/large-image.jpg | http://wp-cli.github.io/behat-data/large-image.jpg |
+    And a wp-content/mu-plugins/media-settings.php file:
       """
       <?php
       add_action(
-          'pre_get_posts',
-          function ( $query ) {
-              if ( 'attachment' === $query->get( 'post_type' ) && 'ids' === $query->get( 'fields' ) ) {
-                  WP_CLI::log( 'Attachment lookup started.' );
-              }
+          'after_setup_theme',
+          function () {
+              add_image_size( 'ghost', 125, 125, true );
           }
       );
       """
+    And I run `wp option update uploads_use_yearmonth_folders 0`
 
-    When I try `wp media regenerate --only-missing --delete-unknown`
+    When I run `wp media import {CACHE_DIR}/large-image.jpg --title="My imported attachment" --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+    And the wp-content/uploads/large-image-125x125.jpg file should exist
+
+    Given a wp-content/mu-plugins/media-settings.php file:
+      """
+      <?php
+      """
+
+    When I try `wp media regenerate {ATTACHMENT_ID} --only-missing --delete-unknown`
     Then STDERR should be:
       """
-      Error: --only-missing and --delete-unknown cannot be used together.
+      Error: --delete-unknown cannot be used with --only-missing.
       """
     And STDOUT should be empty
     And the return code should be 1
+    And the wp-content/uploads/large-image-125x125.jpg file should exist
 
     When I try `wp media regenerate --delete-unknown --image_size=thumbnail`
     Then STDERR should be:
       """
-      Error: --image_size cannot be used with --delete-unknown.
+      Error: --delete-unknown cannot be used with --image_size.
       """
     And STDOUT should be empty
     And the return code should be 1
@@ -2054,7 +2066,7 @@ Feature: Regenerate WordPress attachments
     When I try `wp media regenerate --delete-unknown --skip-delete`
     Then STDERR should be:
       """
-      Error: --skip-delete cannot be used with --delete-unknown.
+      Error: --delete-unknown cannot be used with --skip-delete.
       """
     And STDOUT should be empty
     And the return code should be 1
@@ -2062,21 +2074,18 @@ Feature: Regenerate WordPress attachments
     When I try `wp media regenerate --delete-unknown --update-attachment-refs`
     Then STDERR should be:
       """
-      Error: --update-attachment-refs cannot be used with --delete-unknown.
+      Error: --delete-unknown cannot be used with --update-attachment-refs.
       """
     And STDOUT should be empty
     And the return code should be 1
 
-    When I try `wp media regenerate --only-missing --image_size=thumbnail --yes`
-    Then STDOUT should be:
+    When I try `wp media regenerate --delete-unknown --only-missing --skip-delete`
+    Then STDERR should be:
       """
-      Attachment lookup started.
+      Error: --delete-unknown cannot be used with --only-missing, --skip-delete.
       """
-    And STDERR should be:
-      """
-      Warning: No images found.
-      """
-    And the return code should be 0
+    And STDOUT should be empty
+    And the return code should be 1
 
   Scenario: Only delete missing image sizes
     Given download:
