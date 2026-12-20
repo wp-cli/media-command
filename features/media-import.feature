@@ -14,6 +14,33 @@ Feature: Manage WordPress attachments
       Success: Imported 1 of 1 items.
       """
 
+  Scenario: Import media with an invalid post ID
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --post_id=99999`
+    Then STDERR should contain:
+      """
+      Warning: Invalid --post_id
+      """
+    And STDOUT should contain:
+      """
+      Success: Imported 1 of 1 items.
+      """
+    And STDOUT should not contain:
+      """
+      attached to post
+      """
+    And the return code should be 0
+
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --post_id=abc`
+    Then STDERR should contain:
+      """
+      Warning: Invalid --post_id
+      """
+    And STDOUT should not contain:
+      """
+      attached to post
+      """
+    And the return code should be 0
+
   Scenario: Import media from remote URL with query string
     When I run `wp media import 'https://dummyimage.com/350x150.jpg?text=Foo'`
     Then STDOUT should contain:
@@ -34,6 +61,85 @@ Feature: Manage WordPress attachments
     And STDOUT should contain:
       """
       Success: Imported 1 of 1 items.
+      """
+
+  Scenario: Import media from remote URL with a custom file name attached to a post
+    When I run `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name=abc --post_id=1`
+    Then STDOUT should contain:
+      """
+      file name abc.png and attached to post 1.
+      """
+    And STDOUT should contain:
+      """
+      Success: Imported 1 of 1 items.
+      """
+
+  Scenario: Import media from remote URL with a custom file name that has no name before the extension
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name=.hidden`
+    Then STDERR should contain:
+      """
+      Warning: Ignoring custom file name '.hidden': it has no name before the extension.
+      """
+    And STDOUT should contain:
+      """
+      with file name codeispoetry.png
+      """
+    And STDOUT should contain:
+      """
+      Success: Imported 1 of 1 items.
+      """
+
+  Scenario: Import media from remote URL with a custom file name that is only dots
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name=.`
+    Then STDERR should contain:
+      """
+      Warning: Ignoring custom file name '.': it has no name before the extension.
+      """
+    And STDOUT should contain:
+      """
+      with file name codeispoetry.png
+      """
+    And STDOUT should contain:
+      """
+      Success: Imported 1 of 1 items.
+      """
+
+  Scenario: Import media from remote URL with a custom file name ending in a dot and whitespace
+    When I run `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name='foo. '`
+    Then STDOUT should contain:
+      """
+      with file name foo.png
+      """
+    When I run `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name='foo. ' --skip-duplicates`
+    Then STDOUT should contain:
+      """
+      Reason: already exists as attachment ID
+      """
+
+  Scenario: Import media from remote URL with a custom file name made of dots and whitespace
+    When I try `wp media import 'http://wp-cli.github.io/behat-data/codeispoetry.png' --file_name='. .png'`
+    Then STDERR should contain:
+      """
+      Warning: Ignoring custom file name '. .png': it has no name before the extension.
+      """
+    And STDOUT should contain:
+      """
+      with file name codeispoetry.png
+      """
+
+  Scenario: Fail to import a file without an extension using a custom file name
+    Given a no-extension file:
+      """
+      This file has no extension.
+      """
+    When I try `wp media import no-extension --file_name=custom`
+    Then STDERR should contain:
+      """
+      Warning: Ignoring custom file name 'custom': the source file 'no-extension' has no extension.
+      """
+    And STDERR should contain:
+      """
+      Error: No items imported.
       """
 
   Scenario: Fail to import missing image
