@@ -85,6 +85,14 @@ Feature: Find orphan WordPress media
       """
       not a real image, just a stray thumbnail on disk
       """
+    And a wp-content/uploads/notes-2024x1.txt file:
+      """
+      not a thumbnail
+      """
+    And a wp-content/uploads/debug-100x200.log file:
+      """
+      not an allowed upload type
+      """
 
     When I run `wp media find-orphans --type=thumbnails`
     Then STDOUT should contain:
@@ -99,7 +107,26 @@ Feature: Find orphan WordPress media
       """
       Thumbnail parent attachment missing
       """
+    And STDOUT should not contain:
+      """
+      notes-2024x1.txt
+      """
+    And STDOUT should not contain:
+      """
+      debug-100x200.log
+      """
     And the return code should be 0
+
+    # Non-image allowed files matching -WxH are still reported by the filesystem scan.
+    When I run `wp media find-orphans --type=filesystem`
+    Then STDOUT should contain:
+      """
+      notes-2024x1.txt
+      """
+    And STDOUT should not contain:
+      """
+      debug-100x200.log
+      """
 
   Scenario: Detect an unreferenced attachment but not a featured image
     Given download:
@@ -190,6 +217,18 @@ Feature: Find orphan WordPress media
     Then STDOUT should be empty
     And STDERR should be empty
 
+    # --limit applies after filtering out ID-less filesystem rows.
+    When I run `wp media find-orphans --format=ids --limit=1`
+    Then STDOUT should be:
+      """
+      {ATTACHMENT_ID}
+      """
+
+    # --error-on-orphans still exits 1 when only ID-less orphans are found.
+    When I try `wp media find-orphans --type=filesystem --format=ids --error-on-orphans`
+    Then STDOUT should be empty
+    And the return code should be 1
+
   Scenario: Detect attachments with missing files when the uploads directory is gone
     Given download:
       | path                   | url                                           |
@@ -258,6 +297,51 @@ Feature: Find orphan WordPress media
     Then save STDOUT as {BASEURL}
 
     When I run `wp post create --post_title="Links" --post_status=publish --post_content='<a href="{BASEURL}/large-image.jpg">original</a> <a href="{BASEURL}/canola.jpg?download=1#top">download</a>'`
+    And I run `wp media find-orphans --type=usage --format=ids`
+    Then STDOUT should be:
+      """
+      {UNUSED_ID}
+      """
+
+  Scenario: Detect usage in private, scheduled, and pending posts, gallery whitespace, and alternate URL schemes
+    Given download:
+      | path                   | url                                           |
+      | {CACHE_DIR}/canola.jpg | http://wp-cli.github.io/behat-data/canola.jpg |
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Private" --porcelain`
+    Then save STDOUT as {PRIVATE_ID}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Future" --porcelain`
+    Then save STDOUT as {FUTURE_ID}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Pending" --porcelain`
+    Then save STDOUT as {PENDING_ID}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Gallery second" --porcelain`
+    Then save STDOUT as {GALLERY_ID}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="HTTPS URL" --porcelain`
+    Then save STDOUT as {HTTPS_ID}
+
+    When I run `wp post meta get {HTTPS_ID} _wp_attached_file`
+    Then save STDOUT as {HTTPS_FILE}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Protocol-relative URL" --porcelain`
+    Then save STDOUT as {PROTO_ID}
+
+    When I run `wp post meta get {PROTO_ID} _wp_attached_file`
+    Then save STDOUT as {PROTO_FILE}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Unused" --porcelain`
+    Then save STDOUT as {UNUSED_ID}
+
+    When I run `wp eval 'echo preg_replace( "#^https?:#i", "", rtrim( wp_get_upload_dir()["baseurl"], "/" ) );'`
+    Then save STDOUT as {SCHEMELESS_BASEURL}
+
+    When I run `wp post create --post_title="Private post" --post_status=private --post_content='<img class="wp-image-{PRIVATE_ID}" />'`
+    And I run `wp post create --post_title="Future post" --post_status=future --post_date="2099-01-01 00:00:00" --post_content='<img class="wp-image-{FUTURE_ID}" />'`
+    And I run `wp post create --post_title="Pending post" --post_status=pending --post_content='[gallery ids = "{PENDING_ID}, {GALLERY_ID}"]'`
+    And I run `wp post create --post_title="Scheme post" --post_status=publish --post_content='<p>https:{SCHEMELESS_BASEURL}/{HTTPS_FILE}</p><img src="{SCHEMELESS_BASEURL}/{PROTO_FILE}" />'`
     And I run `wp media find-orphans --type=usage --format=ids`
     Then STDOUT should be:
       """
@@ -415,10 +499,35 @@ Feature: Find orphan WordPress media
       """
     And the return code should be 0
 
+    # Without --type, a parentless thumbnail is reported once (as thumbnails), not duplicated as filesystem.
+    When I run `wp media find-orphans --include-thumbnails --fields=type,file --format=csv`
+    Then STDOUT should contain:
+      """
+      thumbnails,lonely-image-400x300.jpg
+      """
+    And STDOUT should not contain:
+      """
+      filesystem,lonely-image-400x300.jpg
+      """
+
+    When I run `wp media find-orphans --include-thumbnails --format=count`
+    Then STDOUT should be:
+      """
+      1
+      """
+
   Scenario: Skip generated subdirectories during the filesystem scan
     Given a wp-content/uploads/cache/generated-image.jpg file:
       """
       a plugin-generated cache file that must be ignored
+      """
+    And a wp-content/uploads/.cache/hidden-image.jpg file:
+      """
+      a hidden-directory file that must be ignored
+      """
+    And a wp-content/uploads/.cache/hidden-150x150.jpg file:
+      """
+      a hidden-directory thumbnail that must be ignored
       """
 
     When I run `wp media find-orphans --type=filesystem`
@@ -431,3 +540,9 @@ Feature: Find orphan WordPress media
       generated-image.jpg
       """
     And the return code should be 0
+
+    When I run `wp media find-orphans --type=thumbnails`
+    Then STDOUT should contain:
+      """
+      Success: No orphan media found.
+      """

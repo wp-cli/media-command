@@ -2645,6 +2645,43 @@ class Media_Command extends WP_CLI_Command {
 			}
 		}
 
+		if ( $include_thumbnails ) {
+			// When both filesystem and thumbnails run, drop filesystem rows already
+			// reported as parentless thumbnails while keeping distinct types (e.g.
+			// database and usage) and thumbnails whose parent still exists.
+			$thumbnail_paths = array();
+			foreach ( $candidates as $candidate ) {
+				if ( 'thumbnails' === $candidate['type'] ) {
+					$thumbnail_paths[ $candidate['path'] ] = true;
+				}
+			}
+			if ( ! empty( $thumbnail_paths ) ) {
+				$candidates = array_values(
+					array_filter(
+						$candidates,
+						static function ( $candidate ) use ( $thumbnail_paths ) {
+							return 'filesystem' !== $candidate['type'] || ! isset( $thumbnail_paths[ $candidate['path'] ] );
+						}
+					)
+				);
+			}
+		}
+
+		// Record whether any candidate was found before filtering out ID-less rows for --format=ids.
+		$has_orphans = ! empty( $candidates );
+
+		if ( 'ids' === $format ) {
+			// The ids format prints plain values, so filter before applying --limit.
+			$candidates = array_values(
+				array_filter(
+					$candidates,
+					static function ( $candidate ) {
+						return '' !== $candidate['attachment_id'];
+					}
+				)
+			);
+		}
+
 		if ( $limit > 0 && count( $candidates ) > $limit ) {
 			$candidates = array_slice( $candidates, 0, $limit );
 		}
@@ -2655,8 +2692,7 @@ class Media_Command extends WP_CLI_Command {
 		}
 
 		if ( 'ids' === $format ) {
-			// The ids format prints plain values, so only candidates with an attachment ID can be listed.
-			$ids = array_values( array_filter( wp_list_pluck( $candidates, 'attachment_id' ) ) );
+			$ids = array_values( wp_list_pluck( $candidates, 'attachment_id' ) );
 			Utils\format_items( $format, $ids, array( 'attachment_id' ) );
 		} else {
 			$fields_raw = Utils\get_flag_value( $assoc_args, 'fields' );
@@ -2665,7 +2701,7 @@ class Media_Command extends WP_CLI_Command {
 			Utils\format_items( $format, $candidates, $fields );
 		}
 
-		if ( Utils\get_flag_value( $assoc_args, 'error-on-orphans', false ) && count( $candidates ) > 0 ) {
+		if ( Utils\get_flag_value( $assoc_args, 'error-on-orphans', false ) && $has_orphans ) {
 			WP_CLI::halt( 1 );
 		}
 	}
@@ -2763,6 +2799,7 @@ class Media_Command extends WP_CLI_Command {
 	private function detect_filesystem_orphans( $uploads_basedir, $include_thumbnails ) {
 		$known              = $this->get_known_library_paths();
 		$allowed_extensions = $this->get_allowed_media_extensions();
+		$image_extensions   = $this->get_allowed_media_extensions( true );
 		$ignored_prefixes   = $this->get_ignored_path_prefixes();
 		$candidates         = array();
 
@@ -2784,7 +2821,7 @@ class Media_Command extends WP_CLI_Command {
 				continue;
 			}
 
-			if ( ! $include_thumbnails && $this->is_thumbnail_filename( basename( $relative ) ) ) {
+			if ( ! $include_thumbnails && isset( $image_extensions[ $extension ] ) && $this->is_thumbnail_filename( basename( $relative ) ) ) {
 				continue;
 			}
 
@@ -2870,9 +2907,10 @@ class Media_Command extends WP_CLI_Command {
 	 * @return array<int,array<string,string>> Candidate rows.
 	 */
 	private function detect_thumbnail_orphans( $uploads_basedir ) {
-		$known            = $this->get_known_library_paths();
-		$ignored_prefixes = $this->get_ignored_path_prefixes();
-		$candidates       = array();
+		$known              = $this->get_known_library_paths();
+		$allowed_extensions = $this->get_allowed_media_extensions( true );
+		$ignored_prefixes   = $this->get_ignored_path_prefixes();
+		$candidates         = array();
 
 		foreach ( $this->iterate_upload_files( $uploads_basedir ) as $absolute_path ) {
 			$relative = $this->absolute_to_relative_path( $absolute_path, $uploads_basedir );
@@ -2882,6 +2920,11 @@ class Media_Command extends WP_CLI_Command {
 
 			// Skip generated/cache subdirectories (e.g. elementor/, cache/).
 			if ( $this->is_ignored_path( $relative, $ignored_prefixes ) ) {
+				continue;
+			}
+
+			$extension = strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) );
+			if ( '' === $extension || ! isset( $allowed_extensions[ $extension ] ) ) {
 				continue;
 			}
 
@@ -2925,7 +2968,8 @@ class Media_Command extends WP_CLI_Command {
 	 *
 	 * Conservative: an attachment is considered used when referenced by ID
 	 * (`_thumbnail_id`, `post_parent`, gallery/block markup) or by URL (any size)
-	 * in the `post_content` of published or draft posts. The set of used IDs is
+	 * in the `post_content` of published, draft, pending, scheduled, or private
+	 * posts. The set of used IDs is
 	 * passed through the `wp_cli_media_find_orphans_used_ids` filter before
 	 * classification, so plugins can declare additional reference sources.
 	 *
@@ -2959,7 +3003,7 @@ class Media_Command extends WP_CLI_Command {
 				// exclude_from_search => true (many page builders, and attachment itself),
 				// which would misclassify media referenced only inside them as unused.
 				'post_type'              => array_values( get_post_types() ),
-				'post_status'            => array( 'publish', 'draft' ),
+				'post_status'            => array( 'publish', 'draft', 'pending', 'future', 'private' ),
 				'posts_per_page'         => -1,
 				'fields'                 => 'ids',
 				'update_post_meta_cache' => false,
@@ -3059,9 +3103,10 @@ class Media_Command extends WP_CLI_Command {
 		}
 
 		// Resolve the uploads base URL once and match attachment URLs in content via a
-		// single regex per post.
+		// single scheme-independent regex per post (http://, https://, or //).
 		$baseurl     = rtrim( $uploads_baseurl, '/' );
-		$url_pattern = '#' . preg_quote( $baseurl, '#' ) . '/([^\s"\'\\\\)]+)#';
+		$schemeless  = (string) preg_replace( '#^https?:#i', '', $baseurl );
+		$url_pattern = '#(?:https?:)?' . preg_quote( $schemeless, '#' ) . '/([^\s"\'\\\\)<>]+)#i';
 
 		// Referenced in content: gallery/block ID references and attachment URLs.
 		$number = 0;
@@ -3086,10 +3131,15 @@ class Media_Command extends WP_CLI_Command {
 					}
 				}
 			}
-			if ( preg_match_all( '/ids=["\']?([\d,]+)/', $content, $matches ) ) {
-				foreach ( $matches[1] as $id_list ) {
-					foreach ( explode( ',', $id_list ) as $matched_id ) {
-						if ( '' !== trim( $matched_id ) && isset( $id_set[ (int) $matched_id ] ) ) {
+			if ( preg_match_all( '/\bids\s*=\s*(?:(["\'])([\d,\s]+)\1|([\d,]+))/', $content, $matches ) ) {
+				foreach ( array_keys( $matches[0] ) as $match_index ) {
+					$id_list = '' !== $matches[2][ $match_index ] ? $matches[2][ $match_index ] : $matches[3][ $match_index ];
+					$ids     = preg_split( '/[\s,]+/', $id_list, -1, PREG_SPLIT_NO_EMPTY );
+					if ( ! is_array( $ids ) ) {
+						continue;
+					}
+					foreach ( $ids as $matched_id ) {
+						if ( isset( $id_set[ (int) $matched_id ] ) ) {
 							$used_ids[ (int) $matched_id ] = true;
 						}
 					}
@@ -3166,18 +3216,26 @@ class Media_Command extends WP_CLI_Command {
 	/**
 	 * Streams every regular file under the uploads directory.
 	 *
-	 * Skips hidden files (e.g. `.htaccess`, dotfiles) to match how WP-CLI/WP
-	 * treat non-media files.
+	 * Skips hidden files and directories (e.g. `.htaccess`, `.cache/`) to match
+	 * how WP-CLI/WP treat non-media files.
 	 *
 	 * @param string $uploads_basedir Absolute path to the uploads root.
 	 * @return Generator<string> Absolute file paths.
 	 */
 	private function iterate_upload_files( $uploads_basedir ) {
-		$iterator = new RecursiveIteratorIterator(
-			new RecursiveDirectoryIterator(
-				$uploads_basedir,
-				FilesystemIterator::SKIP_DOTS
-			),
+		$directory = new RecursiveDirectoryIterator(
+			$uploads_basedir,
+			FilesystemIterator::SKIP_DOTS
+		);
+		$filter    = new RecursiveCallbackFilterIterator(
+			$directory,
+			static function ( $current ) {
+				$filename = $current instanceof SplFileInfo ? $current->getFilename() : '';
+				return '' !== $filename && '.' !== $filename[0];
+			}
+		);
+		$iterator  = new RecursiveIteratorIterator(
+			$filter,
 			RecursiveIteratorIterator::LEAVES_ONLY,
 			// Skip subdirectories that cannot be opened instead of aborting the scan.
 			RecursiveIteratorIterator::CATCH_GET_CHILD
@@ -3192,10 +3250,6 @@ class Media_Command extends WP_CLI_Command {
 		 */
 		foreach ( $iterator as $file_info ) {
 			if ( ! $file_info->isFile() ) {
-				continue;
-			}
-			$filename = $file_info->getFilename();
-			if ( '' === $filename || '.' === $filename[0] ) {
 				continue;
 			}
 
@@ -3228,13 +3282,17 @@ class Media_Command extends WP_CLI_Command {
 	 * Derived from the allowed mime types, whose keys group extensions like
 	 * `jpg|jpeg|jpe`. Returns a flat lookup keyed by lowercased extension.
 	 *
+	 * @param bool $images_only Whether to restrict the lookup to `image/*` MIME types.
 	 * @return array<string,bool> Map of allowed extensions to true.
 	 */
-	private function get_allowed_media_extensions() {
+	private function get_allowed_media_extensions( $images_only = false ) {
 		$mime_types = function_exists( 'get_allowed_mime_types' ) ? get_allowed_mime_types() : wp_get_mime_types();
 
 		$extensions = array();
-		foreach ( array_keys( $mime_types ) as $pattern ) {
+		foreach ( $mime_types as $pattern => $mime_type ) {
+			if ( $images_only && ( ! is_string( $mime_type ) || 0 !== strpos( $mime_type, 'image/' ) ) ) {
+				continue;
+			}
 			foreach ( explode( '|', (string) $pattern ) as $extension ) {
 				$extension = strtolower( trim( $extension ) );
 				if ( '' !== $extension ) {
