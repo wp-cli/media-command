@@ -281,10 +281,10 @@ wp media regenerate [<attachment-id>...] [--image_size=<image_size>...] [--skip-
 		Skip deletion of the original thumbnails. If your thumbnails are linked from sources outside your control, it's likely best to leave them around. Defaults to false.
 
 	[--only-missing]
-		Only generate thumbnails for images missing image sizes.
+		Only generate thumbnails for images missing image sizes. Implies --skip-delete.
 
 	[--delete-unknown]
-		Only delete thumbnails for old unregistered image sizes.
+		Only delete thumbnails for old unregistered image sizes. Cannot be combined with --only-missing, --image_size, --skip-delete, or --update-attachment-refs.
 
 	[--update-attachment-refs]
 		Update references to regenerated thumbnails in post content.
