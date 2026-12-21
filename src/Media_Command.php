@@ -83,10 +83,10 @@ class Media_Command extends WP_CLI_Command {
 	 * : Skip deletion of the original thumbnails. If your thumbnails are linked from sources outside your control, it's likely best to leave them around. Defaults to false.
 	 *
 	 * [--only-missing]
-	 * : Only generate thumbnails for images missing image sizes.
+	 * : Only generate thumbnails for images missing image sizes. Implies --skip-delete.
 	 *
 	 * [--delete-unknown]
-	 * : Only delete thumbnails for old unregistered image sizes.
+	 * : Only delete thumbnails for old unregistered image sizes. Cannot be combined with --only-missing, --image_size, --skip-delete, or --update-attachment-refs.
 	 *
 	 * [--update-attachment-refs]
 	 * : Update references to regenerated thumbnails in post content.
@@ -164,6 +164,29 @@ class Media_Command extends WP_CLI_Command {
 			}
 		}
 
+		$only_missing           = Utils\get_flag_value( $assoc_args, 'only-missing', false );
+		$delete_unknown         = Utils\get_flag_value( $assoc_args, 'delete-unknown', false );
+		$skip_delete_flag       = Utils\get_flag_value( $assoc_args, 'skip-delete', false );
+		$update_attachment_refs = Utils\get_flag_value( $assoc_args, 'update-attachment-refs', false );
+
+		if ( $delete_unknown ) {
+			$conflicts = array_filter(
+				array(
+					'--only-missing'           => $only_missing,
+					'--image_size'             => (bool) $image_sizes,
+					'--skip-delete'            => $skip_delete_flag,
+					'--update-attachment-refs' => $update_attachment_refs,
+				)
+			);
+			if ( $conflicts ) {
+				WP_CLI::error( sprintf( '--delete-unknown cannot be used with %s.', implode( ', ', array_keys( $conflicts ) ) ) );
+			}
+		}
+
+		// --only-missing is non-destructive: existing thumbnails must not be deleted before
+		// only the missing sizes are generated.
+		$skip_delete = $only_missing || $skip_delete_flag;
+
 		if ( empty( $args ) ) {
 			if ( $image_sizes ) {
 				WP_CLI::confirm(
@@ -177,19 +200,6 @@ class Media_Command extends WP_CLI_Command {
 				WP_CLI::confirm( 'Do you really want to regenerate all images?', $assoc_args );
 			}
 		}
-
-		$skip_delete  = Utils\get_flag_value( $assoc_args, 'skip-delete', false );
-		$only_missing = Utils\get_flag_value( $assoc_args, 'only-missing', false );
-		if ( $only_missing ) {
-			$skip_delete = true;
-		}
-
-		$delete_unknown = Utils\get_flag_value( $assoc_args, 'delete-unknown', false );
-		if ( $delete_unknown ) {
-			$skip_delete = false;
-		}
-
-		$update_attachment_refs = Utils\get_flag_value( $assoc_args, 'update-attachment-refs', false );
 
 		$additional_mime_types = array();
 
@@ -605,6 +615,10 @@ class Media_Command extends WP_CLI_Command {
 						WP_CLI::warning( "Unable to import file '$file'. Reason: File doesn't exist." );
 						++$errors;
 						continue;
+					}
+					// With --skip-copy the path is stored as-is, so a relative one would not resolve against the uploads directory.
+					if ( Utils\get_flag_value( $assoc_args, 'skip-copy' ) && ! Path::is_absolute( $file ) ) {
+						$file = $this->get_absolute_path( $file );
 					}
 					$src_basename = Path::basename( $file );
 					if ( Utils\get_flag_value( $assoc_args, 'skip-duplicates' ) ) {
@@ -2332,6 +2346,36 @@ class Media_Command extends WP_CLI_Command {
 		}
 
 		return wp_get_attachment_url( $attachment_id );
+	}
+
+	/**
+	 * Makes a relative path to a local file absolute, for imports with --skip-copy.
+	 *
+	 * Only the directory part goes through realpath(). When it is inside the real uploads
+	 * directory, the configured uploads basedir is put back in front, so a symlinked uploads
+	 * directory (or a symlinked file in it) gives the same result as an absolute path.
+	 *
+	 * @param string $path Relative path to an existing file.
+	 * @return string
+	 */
+	private function get_absolute_path( $path ) {
+		$real_dir = realpath( dirname( $path ) );
+		if ( false === $real_dir ) {
+			return $path;
+		}
+		$real_dir = wp_normalize_path( $real_dir );
+		$absolute = trailingslashit( $real_dir ) . Path::basename( $path );
+
+		$basedir      = wp_get_upload_dir()['basedir'];
+		$real_basedir = realpath( $basedir );
+		if ( false !== $real_basedir ) {
+			$real_basedir = wp_normalize_path( $real_basedir );
+			if ( 0 === strpos( trailingslashit( $real_dir ), trailingslashit( $real_basedir ) ) ) {
+				$absolute = $basedir . substr( $absolute, strlen( $real_basedir ) );
+			}
+		}
+
+		return $absolute;
 	}
 
 	/**
