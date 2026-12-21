@@ -546,3 +546,132 @@ Feature: Find orphan WordPress media
       """
       Success: No orphan media found.
       """
+
+  Scenario: Resolve percent-encoded attachment URLs in content
+    Given download:
+      | path                   | url                                           |
+      | {CACHE_DIR}/canola.jpg | http://wp-cli.github.io/behat-data/canola.jpg |
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Encoded UTF-8" --porcelain`
+    Then save STDOUT as {ENCODED_ID}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Encoded thumbnail" --porcelain`
+    Then save STDOUT as {ENCODED_THUMB_ID}
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Unused" --porcelain`
+    Then save STDOUT as {UNUSED_ID}
+
+    When I run `wp eval 'update_post_meta( {ENCODED_ID}, "_wp_attached_file", "\xE7\x85\xA7\xE7\x89\x87.jpg" ); update_post_meta( {ENCODED_THUMB_ID}, "_wp_attached_file", "my photo.jpg" );'`
+    And I run `wp eval 'echo wp_get_upload_dir()["baseurl"];'`
+    Then save STDOUT as {BASEURL}
+
+    When I run `wp post create --post_title="Encoded links" --post_status=publish --post_content='<a href="{BASEURL}/%E7%85%A7%E7%89%87.jpg?download=1">photo</a> <img src="{BASEURL}/my%20photo-150x150.jpg" />'`
+    And I run `wp media find-orphans --type=usage --format=ids`
+    Then STDOUT should be:
+      """
+      {UNUSED_ID}
+      """
+
+  Scenario: Run without a supported image editor
+    Given a wp-content/mu-plugins/disable-image-editors.php file:
+      """
+      <?php
+      add_filter( 'wp_image_editors', '__return_empty_array' );
+      """
+    And a wp-content/uploads/stray-image.jpg file:
+      """
+      not a real image, just a stray file on disk
+      """
+
+    When I run `wp media find-orphans --type=database`
+    Then STDOUT should contain:
+      """
+      Success: No orphan media found.
+      """
+
+    When I run `wp media find-orphans --type=usage`
+    Then STDOUT should contain:
+      """
+      Success: No orphan media found.
+      """
+
+    When I run `wp media find-orphans`
+    Then STDOUT should contain:
+      """
+      stray-image.jpg
+      """
+
+    When I try `wp media regenerate --yes`
+    Then STDERR should contain:
+      """
+      Error: No support for generating images found. Please install the Imagick or GD PHP extensions.
+      """
+    And the return code should be 1
+
+  @skip-windows
+  Scenario: Report an incomplete scan when a subdirectory is unreadable
+    Given a wp-content/uploads/locked/stray-image.jpg file:
+      """
+      not a real image, inside an unreadable directory
+      """
+    And a wp-content/uploads/cache/ignored-image.jpg file:
+      """
+      inside an ignored directory
+      """
+
+    When I run `wp eval 'echo wp_get_upload_dir()["basedir"];'`
+    Then save STDOUT as {BASEDIR}
+
+    When I run `chmod 000 wp-content/uploads/locked wp-content/uploads/cache`
+    And I try `wp media find-orphans`
+    Then STDERR should be:
+      """
+      Warning: Skipping unreadable directory: {BASEDIR}/locked
+      Warning: No orphan media found, but the scan was incomplete due to unreadable directories.
+      """
+    And STDOUT should not contain:
+      """
+      Success: No orphan media found.
+      """
+    And the return code should be 0
+
+    When I try `wp media find-orphans --type=filesystem --error-on-orphans`
+    Then STDERR should contain:
+      """
+      Warning: Skipping unreadable directory: {BASEDIR}/locked
+      """
+    And the return code should be 1
+
+    # Execute-only (non-readable) directories are also skipped and reported.
+    When I run `chmod 111 wp-content/uploads/locked`
+    And I try `wp media find-orphans --type=thumbnails --format=json --error-on-orphans`
+    Then STDOUT should be:
+      """
+      []
+      """
+    And STDERR should be:
+      """
+      Warning: Skipping unreadable directory: {BASEDIR}/locked
+      """
+    And the return code should be 1
+
+    # Once readable again, the nested orphan is detected.
+    When I run `chmod 755 wp-content/uploads/locked`
+    And I run `wp media find-orphans --type=filesystem`
+    Then STDOUT should contain:
+      """
+      locked/stray-image.jpg
+      """
+
+    # Unreadable ignored directories alone do not mark the scan incomplete.
+    When I run `rm -rf wp-content/uploads/locked`
+    And I run `wp media find-orphans --type=filesystem --error-on-orphans`
+    Then STDOUT should contain:
+      """
+      Success: No orphan media found.
+      """
+    And STDERR should be empty
+    And the return code should be 0
+
+    When I run `chmod 755 wp-content/uploads/cache`
+    Then the return code should be 0

@@ -2588,7 +2588,8 @@ class Media_Command extends WP_CLI_Command {
 	 * ---
 	 *
 	 * [--error-on-orphans]
-	 * : Exit with a non-zero status code (1) when at least one candidate is found.
+	 * : Exit with a non-zero status code (1) when at least one candidate is found
+	 * or the scan is incomplete due to unreadable directories.
 	 *
 	 * ## AVAILABLE FIELDS
 	 *
@@ -2659,13 +2660,14 @@ class Media_Command extends WP_CLI_Command {
 			WP_CLI::error( sprintf( 'The uploads directory is not readable: %s', $uploads_basedir ) );
 		}
 
-		$candidates = array();
+		$candidates      = array();
+		$unreadable_dirs = array();
 		foreach ( $types_to_run as $type_to_run ) {
 			switch ( $type_to_run ) {
 				case 'filesystem':
 					$candidates = array_merge(
 						$candidates,
-						$this->detect_filesystem_orphans( $uploads_basedir, $include_thumbnails )
+						$this->detect_filesystem_orphans( $uploads_basedir, $include_thumbnails, $unreadable_dirs )
 					);
 					break;
 				case 'database':
@@ -2677,7 +2679,7 @@ class Media_Command extends WP_CLI_Command {
 				case 'thumbnails':
 					$candidates = array_merge(
 						$candidates,
-						$this->detect_thumbnail_orphans( $uploads_basedir )
+						$this->detect_thumbnail_orphans( $uploads_basedir, $unreadable_dirs )
 					);
 					break;
 				case 'usage':
@@ -2730,12 +2732,21 @@ class Media_Command extends WP_CLI_Command {
 			$candidates = array_slice( $candidates, 0, $limit );
 		}
 
-		if ( empty( $candidates ) && 'table' === $format ) {
-			WP_CLI::success( 'No orphan media found.' );
-			return;
+		$scan_incomplete = ! empty( $unreadable_dirs );
+		if ( $scan_incomplete ) {
+			ksort( $unreadable_dirs );
+			foreach ( array_keys( $unreadable_dirs ) as $unreadable_dir ) {
+				WP_CLI::warning( sprintf( 'Skipping unreadable directory: %s', $unreadable_dir ) );
+			}
 		}
 
-		if ( 'ids' === $format ) {
+		if ( empty( $candidates ) && 'table' === $format ) {
+			if ( $scan_incomplete ) {
+				WP_CLI::warning( 'No orphan media found, but the scan was incomplete due to unreadable directories.' );
+			} else {
+				WP_CLI::success( 'No orphan media found.' );
+			}
+		} elseif ( 'ids' === $format ) {
 			$ids = array_values( wp_list_pluck( $candidates, 'attachment_id' ) );
 			Utils\format_items( $format, $ids, array( 'attachment_id' ) );
 		} else {
@@ -2745,7 +2756,7 @@ class Media_Command extends WP_CLI_Command {
 			Utils\format_items( $format, $candidates, $fields );
 		}
 
-		if ( Utils\get_flag_value( $assoc_args, 'error-on-orphans', false ) && $has_orphans ) {
+		if ( Utils\get_flag_value( $assoc_args, 'error-on-orphans', false ) && ( $has_orphans || $scan_incomplete ) ) {
 			WP_CLI::halt( 1 );
 		}
 	}
@@ -2836,18 +2847,19 @@ class Media_Command extends WP_CLI_Command {
 	 * Detects files present on disk in the uploads directory but absent from the
 	 * media library.
 	 *
-	 * @param string $uploads_basedir    Absolute path to the uploads root.
-	 * @param bool   $include_thumbnails Whether to include generated thumbnails.
+	 * @param string             $uploads_basedir    Absolute path to the uploads root.
+	 * @param bool               $include_thumbnails Whether to include generated thumbnails.
+	 * @param array<string,bool> $unreadable_dirs    Map populated with unreadable directory paths.
 	 * @return array<int,array<string,string>> Candidate rows.
 	 */
-	private function detect_filesystem_orphans( $uploads_basedir, $include_thumbnails ) {
+	private function detect_filesystem_orphans( $uploads_basedir, $include_thumbnails, array &$unreadable_dirs ) {
 		$known              = $this->get_known_library_paths();
 		$allowed_extensions = $this->get_allowed_media_extensions();
 		$image_extensions   = $this->get_allowed_media_extensions( true );
 		$ignored_prefixes   = $this->get_ignored_path_prefixes();
 		$candidates         = array();
 
-		foreach ( $this->iterate_upload_files( $uploads_basedir ) as $absolute_path ) {
+		foreach ( $this->iterate_upload_files( $uploads_basedir, $ignored_prefixes, $unreadable_dirs ) as $absolute_path ) {
 			$relative = $this->absolute_to_relative_path( $absolute_path, $uploads_basedir );
 			if ( null === $relative ) {
 				continue;
@@ -2947,16 +2959,17 @@ class Media_Command extends WP_CLI_Command {
 	 * Detects thumbnail files on disk whose parent original is gone (no original
 	 * file on disk and no matching size metadata entry).
 	 *
-	 * @param string $uploads_basedir Absolute path to the uploads root.
+	 * @param string             $uploads_basedir Absolute path to the uploads root.
+	 * @param array<string,bool> $unreadable_dirs Map populated with unreadable directory paths.
 	 * @return array<int,array<string,string>> Candidate rows.
 	 */
-	private function detect_thumbnail_orphans( $uploads_basedir ) {
+	private function detect_thumbnail_orphans( $uploads_basedir, array &$unreadable_dirs ) {
 		$known              = $this->get_known_library_paths();
 		$allowed_extensions = $this->get_allowed_media_extensions( true );
 		$ignored_prefixes   = $this->get_ignored_path_prefixes();
 		$candidates         = array();
 
-		foreach ( $this->iterate_upload_files( $uploads_basedir ) as $absolute_path ) {
+		foreach ( $this->iterate_upload_files( $uploads_basedir, $ignored_prefixes, $unreadable_dirs ) as $absolute_path ) {
 			$relative = $this->absolute_to_relative_path( $absolute_path, $uploads_basedir );
 			if ( null === $relative ) {
 				continue;
@@ -3199,8 +3212,8 @@ class Media_Command extends WP_CLI_Command {
 
 			if ( '' !== $baseurl && preg_match_all( $url_pattern, $content, $matches ) ) {
 				foreach ( $matches[1] as $captured_path ) {
-					// Drop any query string or fragment, e.g. "photo.jpg?download=1".
-					$captured_path  = (string) preg_replace( '/[?#].*$/s', '', $captured_path );
+					// Drop any query string or fragment, e.g. "photo.jpg?download=1", and decode percent-encoded paths.
+					$captured_path  = rawurldecode( (string) preg_replace( '/[?#].*$/s', '', $captured_path ) );
 					$candidate_path = $this->normalize_relative_path( $captured_path );
 					if ( isset( $path_to_id[ $candidate_path ] ) ) {
 						$used_ids[ $path_to_id[ $candidate_path ] ] = true;
@@ -3260,52 +3273,76 @@ class Media_Command extends WP_CLI_Command {
 	/**
 	 * Streams every regular file under the uploads directory.
 	 *
-	 * Skips hidden files and directories (e.g. `.htaccess`, `.cache/`) to match
-	 * how WP-CLI/WP treat non-media files.
+	 * Skips hidden files and directories (e.g. `.htaccess`, `.cache/`) and
+	 * ignored directory prefixes. Non-excluded subdirectories that cannot be
+	 * opened are skipped and recorded in `$unreadable_dirs` so callers can
+	 * surface an incomplete scan instead of aborting or silently succeeding.
 	 *
-	 * @param string $uploads_basedir Absolute path to the uploads root.
+	 * @param string             $uploads_basedir  Absolute path to the uploads root.
+	 * @param string[]           $ignored_prefixes Normalized uploads-relative directory prefixes to skip.
+	 * @param array<string,bool> $unreadable_dirs  Map populated with unreadable directory paths.
 	 * @return Generator<string> Absolute file paths.
 	 */
-	private function iterate_upload_files( $uploads_basedir ) {
-		$directory = new RecursiveDirectoryIterator(
-			$uploads_basedir,
-			FilesystemIterator::SKIP_DOTS
-		);
-		$filter    = new RecursiveCallbackFilterIterator(
-			$directory,
-			static function ( $current ) {
-				$filename = $current instanceof SplFileInfo ? $current->getFilename() : '';
-				return '' !== $filename && '.' !== $filename[0];
-			}
-		);
-		$iterator  = new RecursiveIteratorIterator(
-			$filter,
-			RecursiveIteratorIterator::LEAVES_ONLY,
-			// Skip subdirectories that cannot be opened instead of aborting the scan.
-			RecursiveIteratorIterator::CATCH_GET_CHILD
-		);
-
+	private function iterate_upload_files( $uploads_basedir, array $ignored_prefixes, array &$unreadable_dirs ) {
 		// Resolve the uploads root once so symlinked entries that escape it (or loop)
 		// can be skipped. Keeps the "uploads is itself a symlink" case working.
 		$real_basedir = realpath( $uploads_basedir );
+		$is_windows   = Utils\is_windows();
+		$stack        = array( $uploads_basedir );
 
-		/**
-		 * @var SplFileInfo $file_info
-		 */
-		foreach ( $iterator as $file_info ) {
-			if ( ! $file_info->isFile() ) {
+		while ( ! empty( $stack ) ) {
+			$dir = array_pop( $stack );
+
+			// On POSIX, opendir() succeeds without the execute bit, but stat()
+			// fails on entries inside the directory and files would be missed.
+			if ( ! $is_windows && ! is_executable( $dir ) ) {
+				$unreadable_dirs[ $dir ] = true;
 				continue;
 			}
 
-			$pathname = $file_info->getPathname();
-			if ( false !== $real_basedir ) {
-				$real_pathname = realpath( $pathname );
-				if ( false === $real_pathname || 0 !== strpos( $real_pathname, $real_basedir . DIRECTORY_SEPARATOR ) ) {
-					continue;
-				}
+			try {
+				$entries = new FilesystemIterator(
+					$dir,
+					FilesystemIterator::SKIP_DOTS | FilesystemIterator::CURRENT_AS_FILEINFO
+				);
+			} catch ( UnexpectedValueException $e ) {
+				$unreadable_dirs[ $dir ] = true;
+				continue;
 			}
 
-			yield $pathname;
+			/**
+			 * @var SplFileInfo $file_info
+			 */
+			foreach ( $entries as $file_info ) {
+				$filename = $file_info->getFilename();
+				if ( '' === $filename || '.' === $filename[0] ) {
+					continue;
+				}
+
+				$pathname = $file_info->getPathname();
+				if ( $file_info->isDir() ) {
+					if ( ! $file_info->isLink() ) {
+						$relative = $this->absolute_to_relative_path( $pathname, $uploads_basedir );
+						if ( null !== $relative && ! $this->is_ignored_path( $relative, $ignored_prefixes ) ) {
+							$stack[] = $pathname;
+						}
+					}
+					continue;
+				}
+
+				if ( ! $file_info->isFile() ) {
+					continue;
+				}
+
+				if ( false !== $real_basedir ) {
+					$real_pathname = realpath( $pathname );
+					if ( false === $real_pathname || 0 !== strpos( $real_pathname, $real_basedir . DIRECTORY_SEPARATOR ) ) {
+						continue;
+					}
+				}
+
+				yield $pathname;
+			}
 		}
 	}
 
