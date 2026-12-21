@@ -2279,3 +2279,67 @@ Feature: Regenerate WordPress attachments
       """
       canola-400x400.jpg
       """
+
+  @require-wp-7.1
+  Scenario: Regenerating keeps companion files from the client-side media flow
+    Given download:
+      | path                        | url                                              |
+      | {CACHE_DIR}/canola.jpg      | http://wp-cli.github.io/behat-data/canola.jpg    |
+    And I run `wp option update uploads_use_yearmonth_folders 0`
+    And a add-companions.php file:
+      """
+      <?php
+      $id       = (int) $args[0];
+      $dir      = dirname( get_attached_file( $id ) );
+      $metadata = wp_get_attachment_metadata( $id );
+
+      foreach ( array( 'canola-source.png', 'canola-animated.mp4', 'canola-animated-poster.jpg' ) as $name ) {
+          file_put_contents( $dir . '/' . $name, 'companion' );
+      }
+
+      $metadata['source_image']          = 'canola-source.png';
+      $metadata['animated_video']        = 'canola-animated.mp4';
+      $metadata['animated_video_poster'] = 'canola-animated-poster.jpg';
+      wp_update_attachment_metadata( $id, $metadata );
+      """
+    And a check-companions.php file:
+      """
+      <?php
+      $metadata = wp_get_attachment_metadata( (int) $args[0] );
+      foreach ( array( 'source_image', 'animated_video', 'animated_video_poster' ) as $key ) {
+          WP_CLI::log( $key . '=' . ( isset( $metadata[ $key ] ) ? $metadata[ $key ] : 'missing' ) );
+      }
+      """
+
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="Companions" --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+
+    When I run `wp eval-file add-companions.php {ATTACHMENT_ID}`
+    Then the wp-content/uploads/canola-source.png file should exist
+    And the wp-content/uploads/canola-animated.mp4 file should exist
+    And the wp-content/uploads/canola-animated-poster.jpg file should exist
+
+    When I run `wp media regenerate {ATTACHMENT_ID} --yes`
+    Then STDOUT should contain:
+      """
+      Success: Regenerated 1 of 1 images.
+      """
+
+    When I run `wp eval-file check-companions.php {ATTACHMENT_ID}`
+    Then STDOUT should contain:
+      """
+      source_image=canola-source.png
+      """
+    And STDOUT should contain:
+      """
+      animated_video=canola-animated.mp4
+      """
+    And STDOUT should contain:
+      """
+      animated_video_poster=canola-animated-poster.jpg
+      """
+
+    When I run `wp post delete {ATTACHMENT_ID} --force`
+    Then the wp-content/uploads/canola-source.png file should not exist
+    And the wp-content/uploads/canola-animated.mp4 file should not exist
+    And the wp-content/uploads/canola-animated-poster.jpg file should not exist
