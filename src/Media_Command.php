@@ -1847,7 +1847,10 @@ class Media_Command extends WP_CLI_Command {
 
 		if ( 0 !== strpos( $this->destination_dir, ABSPATH ) ) {
 			// $dir is absolute, $upload_dir is (maybe) relative to ABSPATH.
-			$dir = path_join( ABSPATH, $this->destination_dir );
+			// path_join() treats nonexistent stream paths as relative, so preserve them as-is.
+			$dir = wp_is_stream( $this->destination_dir )
+				? $this->destination_dir
+				: path_join( ABSPATH, $this->destination_dir );
 		} else {
 			$dir = $this->destination_dir;
 			// normalize $upload_dir.
@@ -1859,10 +1862,10 @@ class Media_Command extends WP_CLI_Command {
 		$url     = trailingslashit( $siteurl ) . $upload_dir;
 
 		return [
-			'path'    => $this->destination_dir,
+			'path'    => $dir,
 			'url'     => $url,
 			'subdir'  => '',
-			'basedir' => $this->destination_dir,
+			'basedir' => $dir,
 			'baseurl' => $url,
 			'error'   => false,
 		];

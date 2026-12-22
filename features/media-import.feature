@@ -503,6 +503,19 @@ Feature: Manage WordPress attachments
       https://example.com/foo/large-image.jpg
       """
 
+  Scenario: Upload files into a custom directory, relative to ABSPATH, when run from a subdirectory.
+    Given download:
+      | path                        | url                                                |
+      | {CACHE_DIR}/large-image.jpg | http://wp-cli.github.io/behat-data/large-image.jpg |
+
+    When I run `wp --path="{RUN_DIR}" media import --destination-dir="foo" {CACHE_DIR}/large-image.jpg --porcelain=url` from 'wp-content'
+    Then STDOUT should contain:
+      """
+      https://example.com/foo/large-image.jpg
+      """
+    And the foo/large-image.jpg file should exist
+    And the wp-content/foo directory should not exist
+
   Scenario: Upload files into a custom directory, not relative to ABSPATH, when --destination-dir flag is applied.
     Given download:
       | path                        | url                                              |
@@ -518,6 +531,17 @@ Feature: Manage WordPress attachments
       """
       /foo/large-image.jpg
       """
+
+  Scenario: Upload files into a nonexistent stream directory when --destination-dir flag is applied.
+    Given a sample.txt file:
+      """
+      hello world
+      """
+
+    When I run `wp media import --destination-dir="file://{RUN_DIR}/stream-dest" sample.txt --porcelain`
+    Then STDOUT should not be empty
+    And the stream-dest/sample.txt file should exist
+    And the file: directory should not exist
 
   Scenario: Skip importing a local file that was already imported
     Given download:
