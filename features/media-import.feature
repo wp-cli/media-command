@@ -532,6 +532,17 @@ Feature: Manage WordPress attachments
       /foo/large-image.jpg
       """
 
+  Scenario: Upload files into a nonexistent stream directory when --destination-dir flag is applied.
+    Given a sample.txt file:
+      """
+      hello world
+      """
+
+    When I run `wp media import --destination-dir="file://{RUN_DIR}/stream-dest" sample.txt --porcelain`
+    Then STDOUT should not be empty
+    And the stream-dest/sample.txt file should exist
+    And the file: directory should not exist
+
   Scenario: Skip importing a local file that was already imported
     Given download:
       | path                        | url                                                    |
