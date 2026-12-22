@@ -1859,10 +1859,10 @@ class Media_Command extends WP_CLI_Command {
 		$url     = trailingslashit( $siteurl ) . $upload_dir;
 
 		return [
-			'path'    => $this->destination_dir,
+			'path'    => $dir,
 			'url'     => $url,
 			'subdir'  => '',
-			'basedir' => $this->destination_dir,
+			'basedir' => $dir,
 			'baseurl' => $url,
 			'error'   => false,
 		];
