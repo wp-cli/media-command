@@ -649,7 +649,7 @@ class Media_Command extends WP_CLI_Command {
 						$file_time = @filemtime( $file );
 					}
 				} else {
-					$src_basename = (string) explode( '?', Path::basename( $file ), 2 )[0];
+					$src_basename = explode( '?', Path::basename( $file ), 2 )[0];
 					if ( Utils\get_flag_value( $assoc_args, 'skip-duplicates' ) ) {
 						$check_basename = $src_basename;
 						if ( ! empty( $assoc_args['file_name'] ) ) {
