@@ -1694,8 +1694,8 @@ class Media_Command extends WP_CLI_Command {
 			// Need to check destination and original width or height differ before calling image_resize_dimensions(), otherwise it will return non-false.
 			$dims = image_resize_dimensions( $width, $height, $size['width'], $size['height'], $size['crop'] );
 			if ( ( $width !== $size['width'] || $height !== $size['height'] ) && $dims ) {
-				list( $dst_x, $dst_y, $src_x, $src_y, $dst_w, $dst_h, $src_w, $src_h ) = $dims;
-				$sizes[ $name ] = array(
+				list( , , , , $dst_w, $dst_h ) = $dims;
+				$sizes[ $name ]                = array(
 					'width'  => $dst_w,
 					'height' => $dst_h,
 				);
@@ -1874,7 +1874,7 @@ class Media_Command extends WP_CLI_Command {
 	 * @param int $id
 	 * @param array $new_metadata
 	 * @param string[] $image_sizes
-	 * @param array{sizes?: array<string, mixed>}|false $metadata
+	 * @param array{sizes?: array<string, mixed>, ...}|false $metadata
 	 * @return string[] The sizes that were actually regenerated.
 	 */
 	private function update_attachment_metadata_for_image_size( $id, $new_metadata, $image_sizes, $metadata ) {
@@ -1984,11 +1984,7 @@ class Media_Command extends WP_CLI_Command {
 		$all_sizes = array();
 
 		foreach ( get_intermediate_image_sizes() as $size_name ) {
-			$size_data = array(
-				'width'  => 0,
-				'height' => 0,
-				'crop'   => false,
-			);
+			$size_data = array();
 
 			if ( isset( $additional_sizes[ $size_name ]['width'] ) ) {
 				// For sizes added by plugins and themes.
@@ -2287,7 +2283,6 @@ class Media_Command extends WP_CLI_Command {
 				$rotate = true;
 				break;
 			default:
-				$degree = 0;
 				$rotate = true;
 				break;
 		}
