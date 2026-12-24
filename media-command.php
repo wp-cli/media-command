@@ -23,8 +23,9 @@ $wpcli_media_assert_image_editor_support = function () {
 	}
 };
 
-WP_CLI::add_command(
-	'media',
-	'Media_Command',
-	[ 'before_invoke' => $wpcli_media_assert_image_editor_support ]
-);
+WP_CLI::add_command( 'media', 'Media_Command' );
+
+// Keep the image editor check on existing subcommands; `find-orphans` is read-only.
+foreach ( [ 'fix-orientation', 'image-size', 'import', 'prune', 'regenerate', 'replace' ] as $wpcli_media_subcommand ) {
+	WP_CLI::add_hook( "before_invoke:media {$wpcli_media_subcommand}", $wpcli_media_assert_image_editor_support );
+}
