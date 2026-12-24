@@ -393,7 +393,8 @@ Feature: Regenerate WordPress attachments
       add_filter(
           'wp_handle_upload',
           function ( $info, $upload_type = null ) {
-              if ( ( $new_file = str_replace( 'image1.jpg', 'image-1.jpg', $info['file'] ) ) !== $info['file'] ) {
+              $new_file = str_replace( 'image1.jpg', 'image-1.jpg', $info['file'] );
+              if ( $new_file !== $info['file'] ) {
                   rename( $info['file'], $new_file );
                   $info['file'] = $new_file;
                   $info['url'] = str_replace( 'image1.jpg', 'image-1.jpg', $info['url'] );
@@ -1299,7 +1300,8 @@ Feature: Regenerate WordPress attachments
       add_filter(
           'wp_image_editors',
           function ( $image_editors ) {
-              if ( false !== ( $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true ) ) ) {
+              $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true );
+              if ( false !== $idx ) {
                   unset( $image_editors[ $idx ] );
                   $image_editors = array_values( $image_editors );
               }
@@ -1376,9 +1378,12 @@ Feature: Regenerate WordPress attachments
       add_filter(
           'wp_image_editors',
           function ( $image_editors ) {
-              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_PDF' ) && false !== ( $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true ) ) ) {
-                  unset( $image_editors[ $idx ] );
-                  $image_editors = array_values( $image_editors );
+              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_PDF' ) ) {
+                  $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true );
+                  if ( false !== $idx ) {
+                      unset( $image_editors[ $idx ] );
+                      $image_editors = array_values( $image_editors );
+                  }
               }
               return $image_editors;
           }
@@ -1444,9 +1449,12 @@ Feature: Regenerate WordPress attachments
       add_filter(
           'wp_image_editors',
           function ( $image_editors ) {
-              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_PDF' ) && false !== ( $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true ) ) ) {
-                  unset( $image_editors[ $idx ] );
-                  $image_editors = array_values( $image_editors );
+              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_PDF' ) ) {
+                  $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true );
+                  if ( false !== $idx ) {
+                      unset( $image_editors[ $idx ] );
+                      $image_editors = array_values( $image_editors );
+                  }
               }
               return $image_editors;
           }
@@ -1698,9 +1706,12 @@ Feature: Regenerate WordPress attachments
       add_filter(
           'wp_image_editors',
           function ( $image_editors ) {
-              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_PDF' ) && false !== ( $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true ) ) ) {
-                  unset( $image_editors[ $idx ] );
-                  $image_editors = array_values( $image_editors );
+              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_PDF' ) ) {
+                  $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true );
+                  if ( false !== $idx ) {
+                      unset( $image_editors[ $idx ] );
+                      $image_editors = array_values( $image_editors );
+                  }
               }
               return $image_editors;
           }
@@ -1937,8 +1948,7 @@ Feature: Regenerate WordPress attachments
       $old_file = get_attached_file( $id );
       $edited_file = preg_replace( '/(\.[^.]+)$/', '-e0000000000000$1', $old_file );
       copy( $old_file, $edited_file );
-      $edited_relative = _wp_relative_upload_path( $edited_file );
-      update_post_meta( $id, '_wp_attached_file', $edited_relative );
+      update_attached_file( $id, $edited_file );
       $backup = array();
       if ( ! empty( $meta['sizes'] ) ) {
           foreach ( $meta['sizes'] as $size => $size_data ) {
