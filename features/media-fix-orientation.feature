@@ -224,3 +224,58 @@ Feature: Fix WordPress attachments orientation
       1/1 No orientation fix required for "Portrait Six" (ID {PORTRAIT_SIX}).
       Success: Image already fixed.
       """
+
+  @require-extension-exif @require-wp-7.1
+  Scenario: Fixing orientation keeps companion files from the client-side media flow
+    Given download:
+      | path                        | url                                                                           |
+      | {CACHE_DIR}/portrait-6.jpg  | https://raw.githubusercontent.com/thrijith/test-images/master/Portrait_6.jpg  |
+    And I run `wp option update uploads_use_yearmonth_folders 0`
+    And a add-companions.php file:
+      """
+      <?php
+      // WordPress rotates the file on import, so put the unrotated original back.
+      $id   = (int) $args[0];
+      $file = get_attached_file( $id );
+      copy( $args[1], $file );
+
+      $metadata = wp_get_attachment_metadata( $id );
+      $metadata['image_meta']['orientation'] = 6;
+      $metadata['source_image']              = 'portrait-source.png';
+      $metadata['animated_video']            = 'portrait-animated.mp4';
+      $metadata['animated_video_poster']     = 'portrait-animated-poster.jpg';
+      wp_update_attachment_metadata( $id, $metadata );
+      """
+    And a check-companions.php file:
+      """
+      <?php
+      $metadata = wp_get_attachment_metadata( (int) $args[0] );
+      foreach ( array( 'source_image', 'animated_video', 'animated_video_poster' ) as $key ) {
+          WP_CLI::log( $key . '=' . ( isset( $metadata[ $key ] ) ? $metadata[ $key ] : 'missing' ) );
+      }
+      """
+
+    When I run `wp media import {CACHE_DIR}/portrait-6.jpg --title="Portrait Six" --porcelain`
+    Then save STDOUT as {PORTRAIT_SIX}
+
+    When I run `wp eval-file add-companions.php {PORTRAIT_SIX} {CACHE_DIR}/portrait-6.jpg`
+    And I run `wp media fix-orientation {PORTRAIT_SIX}`
+    Then STDOUT should be:
+      """
+      1/1 Fixing orientation for "Portrait Six" (ID {PORTRAIT_SIX}).
+      Success: Fixed 1 of 1 images.
+      """
+
+    When I run `wp eval-file check-companions.php {PORTRAIT_SIX}`
+    Then STDOUT should contain:
+      """
+      source_image=portrait-source.png
+      """
+    And STDOUT should contain:
+      """
+      animated_video=portrait-animated.mp4
+      """
+    And STDOUT should contain:
+      """
+      animated_video_poster=portrait-animated-poster.jpg
+      """

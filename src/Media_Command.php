@@ -1354,6 +1354,7 @@ class Media_Command extends WP_CLI_Command {
 				WP_CLI::log( "$progress No $thumbnail_desc regeneration needed for $att_desc." );
 			}
 		} else {
+			$metadata = $this->keep_companion_files( $metadata, $original_meta );
 			wp_update_attachment_metadata( $id, $metadata );
 
 			WP_CLI::log( "$progress Regenerated thumbnails for $att_desc." );
@@ -2192,6 +2193,33 @@ class Media_Command extends WP_CLI_Command {
 	}
 
 	/**
+	 * Copy the companion file keys from the old attachment metadata into freshly generated metadata.
+	 *
+	 * The client-side media flow (WordPress 7.1+) records files that sit next to the attachment
+	 * in `source_image`, `animated_video` and `animated_video_poster`. wp_generate_attachment_metadata()
+	 * never returns these keys, so saving its result as is drops them. The files then stay on disk
+	 * when the attachment is deleted, because wp_delete_attachment_files() only finds them through
+	 * these keys.
+	 *
+	 * @param array<string, mixed> $metadata      Newly generated attachment metadata.
+	 * @param mixed                $original_meta Attachment metadata from before the regeneration, or false.
+	 * @return array<string, mixed> Metadata including any companion file keys that were set before.
+	 */
+	private function keep_companion_files( $metadata, $original_meta ) {
+		if ( ! is_array( $original_meta ) ) {
+			return $metadata;
+		}
+
+		foreach ( [ 'source_image', 'animated_video', 'animated_video_poster' ] as $key ) {
+			if ( isset( $original_meta[ $key ] ) && ! isset( $metadata[ $key ] ) ) {
+				$metadata[ $key ] = $original_meta[ $key ];
+			}
+		}
+
+		return $metadata;
+	}
+
+	/**
 	 * Perform image rotate operations on the image.
 	 *
 	 * @param int    $id             Attachment Id.
@@ -2222,6 +2250,9 @@ class Media_Command extends WP_CLI_Command {
 				return false;
 			}
 
+			// Read the old metadata first, it is replaced below.
+			$original_meta = wp_get_attachment_metadata( $id );
+
 			// Regenerate attachment metadata after the corrected image is saved.
 			$metadata = wp_generate_attachment_metadata( $id, $full_size_path );
 
@@ -2238,6 +2269,7 @@ class Media_Command extends WP_CLI_Command {
 				$metadata['image_meta']['orientation'] = 0;
 			}
 
+			$metadata = $this->keep_companion_files( $metadata, $original_meta );
 			wp_update_attachment_metadata( $id, $metadata );
 
 			return true;
