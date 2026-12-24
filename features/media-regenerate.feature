@@ -85,7 +85,7 @@ Feature: Regenerate WordPress attachments
   # Changes that impact this:
   # https://core.trac.wordpress.org/ticket/43524
   # https://core.trac.wordpress.org/ticket/47873
-  @less-than-wp-5.3 @broken
+  @less-than-wp-5.3
   Scenario: Regenerate all images default behavior (pre-WP-5.3)
     Given download:
       | path                             | url                                               |
@@ -1547,56 +1547,48 @@ Feature: Regenerate WordPress attachments
       """
     And STDERR should be empty
 
-  @require-extension-imagick @broken
   Scenario: Regenerate image uploaded with no sizes metadata
     Given download:
-      | path                             | url                                               |
-      | {CACHE_DIR}/white-160-square.bmp | http://wp-cli.github.io/behat-data/white-160-square.bmp |
+      | path                   | url                                           |
+      | {CACHE_DIR}/canola.jpg | http://wp-cli.github.io/behat-data/canola.jpg |
     And a wp-content/mu-plugins/media-settings.php file:
       """
       <?php
-      // Ensure BMPs are allowed.
-      add_action(
-          'after_setup_theme',
-          function () {
-              add_filter(
-                  'upload_mimes',
-                  function ( $mimes ) {
-                      $mimes['bmp'] = 'image/bmp';
-                      return $mimes;
-                  }
-              );
-          }
-      );
-      // Disable Imagick.
       add_filter(
           'wp_image_editors',
           function ( $image_editors ) {
-              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_IMAGICK' ) && false !== ( $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true ) ) ) {
-                  unset( $image_editors[ $idx ] );
-                  $image_editors = array_values( $image_editors );
+              if ( get_option( 'wp_cli_test_disable_editors' ) ) {
+                  if ( ! class_exists( 'WP_CLI_Test_No_Mime_Image_Editor' ) ) {
+                      class WP_CLI_Test_No_Mime_Image_Editor extends WP_Image_Editor_GD {
+                          public static function test( $args = array() ) {
+                              return true;
+                          }
+                          public static function supports_mime_type( $mime_type ) {
+                              return false;
+                          }
+                      }
+                  }
+                  return array( 'WP_CLI_Test_No_Mime_Image_Editor' );
               }
               return $image_editors;
           }
       );
-      // Enable BMP as displayable image (for WP < 4.0).
       add_filter(
           'file_is_displayable_image',
-          function ( $result, $path ) {
-              return $result ? $result : false !== strpos( $path, '.bmp' );
-          },
-          10,
-          2
+          function ( $result ) {
+              return get_option( 'wp_cli_test_disable_displayable' ) ? false : $result;
+          }
       );
       """
     And I run `wp option update uploads_use_yearmonth_folders 0`
+    And I run `wp option update wp_cli_test_disable_editors 1`
 
-    When I run `wp media import {CACHE_DIR}/white-160-square.bmp --title="My imported BMP attachment" --porcelain`
-    Then save STDOUT as {BMP_ATTACHMENT_ID}
-    And the wp-content/uploads/white-160-square-150x150.bmp file should not exist
+    When I run `wp media import {CACHE_DIR}/canola.jpg --title="My imported attachment" --porcelain`
+    Then save STDOUT as {ATTACHMENT_ID}
+    And the wp-content/uploads/canola-150x150.jpg file should not exist
 
-    # Regenerate with Imagick disabled.
-    When I try `WP_CLI_TEST_MEDIA_REGENERATE_IMAGICK=0 wp media regenerate --yes`
+    # Regenerate with no capable image editor available.
+    When I try `wp media regenerate --yes`
     Then the return code should be 0
     And STDOUT should contain:
       """
@@ -1604,7 +1596,7 @@ Feature: Regenerate WordPress attachments
       """
     And STDOUT should contain:
       """
-      1/1 Skipped thumbnail regeneration for "My imported BMP attachment" (ID {BMP_ATTACHMENT_ID}): no editor available for image/bmp.
+      1/1 Skipped thumbnail regeneration for "My imported attachment" (ID {ATTACHMENT_ID}): no editor available for image/jpeg.
       """
     And STDOUT should contain:
       """
@@ -1614,65 +1606,31 @@ Feature: Regenerate WordPress attachments
       """
       Warning: No editor could be selected.
       """
-    And the wp-content/uploads/white-160-square-150x150.bmp file should not exist
+    And the wp-content/uploads/canola-150x150.jpg file should not exist
 
-    # Regenerate with Imagick enabled.
-    When I run `WP_CLI_TEST_MEDIA_REGENERATE_IMAGICK=1 wp media regenerate --yes`
+    # Regenerate with default image editors enabled.
+    Given I run `wp option update wp_cli_test_disable_editors 0`
+    When I run `wp media regenerate --yes`
     Then STDOUT should contain:
       """
       Found 1 image to regenerate.
       """
     And STDOUT should contain:
       """
-      1/1 Regenerated thumbnails for "My imported BMP attachment" (ID {BMP_ATTACHMENT_ID}).
+      1/1 Regenerated thumbnails for "My imported attachment" (ID {ATTACHMENT_ID}).
       """
     And STDOUT should contain:
       """
       Success: Regenerated 1 of 1 images.
       """
-    And the wp-content/uploads/white-160-square-150x150.bmp file should exist
+    And the wp-content/uploads/canola-150x150.jpg file should exist
 
-    # Now disable BMP support.
-    Given a wp-content/mu-plugins/media-settings.php file:
-      """
-      <?php
-      // Ensure BMPs are allowed.
-      add_action(
-          'after_setup_theme',
-          function () {
-              add_filter(
-                  'upload_mimes',
-                  function ( $mimes ) {
-                      $mimes['bmp'] = 'image/bmp';
-                      return $mimes;
-                  }
-              );
-          }
-      );
-      // Disable Imagick.
-      add_filter(
-          'wp_image_editors',
-          function ( $image_editors ) {
-              if ( ! getenv( 'WP_CLI_TEST_MEDIA_REGENERATE_IMAGICK' ) && false !== ( $idx = array_search( 'WP_Image_Editor_Imagick', $image_editors, true ) ) ) {
-                  unset( $image_editors[ $idx ] );
-                  $image_editors = array_values( $image_editors );
-              }
-              return $image_editors;
-          }
-      );
-      // Disable BMP as displayable image.
-      add_filter(
-          'file_is_displayable_image',
-          function ( $result, $path ) {
-              return $result ? false === strpos( $path, '.bmp' ) : $result;
-          },
-          10,
-          2
-      );
-      """
+    # Now disable editor support and mark the image as non-displayable.
+    Given I run `wp option update wp_cli_test_disable_editors 1`
+    And I run `wp option update wp_cli_test_disable_displayable 1`
 
     # Try with no image editor available and get warning about no editor.
-    When I try `WP_CLI_TEST_MEDIA_REGENERATE_IMAGICK=0 wp media regenerate --yes`
+    When I try `wp media regenerate --yes`
     Then the return code should be 0
     And STDOUT should contain:
       """
@@ -1680,7 +1638,7 @@ Feature: Regenerate WordPress attachments
       """
     And STDOUT should contain:
       """
-      1/1 Skipped thumbnail regeneration for "My imported BMP attachment" (ID {BMP_ATTACHMENT_ID}): no editor available for image/bmp.
+      1/1 Skipped thumbnail regeneration for "My imported attachment" (ID {ATTACHMENT_ID}): no editor available for image/jpeg.
       """
     And STDOUT should contain:
       """
@@ -1688,13 +1646,14 @@ Feature: Regenerate WordPress attachments
       """
     And STDERR should be:
       """
-      Warning: No editor could be selected. (ID {BMP_ATTACHMENT_ID})
+      Warning: No editor could be selected. (ID {ATTACHMENT_ID})
       """
     # Note in this case regenerate is not destructive.
-    And the wp-content/uploads/white-160-square-150x150.bmp file should exist
+    And the wp-content/uploads/canola-150x150.jpg file should exist
 
-    # Try with image editor available and get warning about no metadata.
-    When I try `WP_CLI_TEST_MEDIA_REGENERATE_IMAGICK=1 wp media regenerate --yes`
+    # Try with image editor available and get warning about missing metadata.
+    Given I run `wp option update wp_cli_test_disable_editors 0`
+    When I try `wp media regenerate --yes`
     Then the return code should be 1
     And STDOUT should contain:
       """
@@ -1702,15 +1661,11 @@ Feature: Regenerate WordPress attachments
       """
     And STDOUT should contain:
       """
-      1/1 Couldn't regenerate thumbnails for "My imported BMP attachment" (ID {BMP_ATTACHMENT_ID}).
+      1/1 Couldn't regenerate thumbnails for "My imported attachment" (ID {ATTACHMENT_ID}).
       """
-    And STDERR should be:
-      """
-      Warning: No metadata. (ID {BMP_ATTACHMENT_ID})
-      Error: No images regenerated (1 failed).
-      """
+    And STDERR should match /^Warning: (?:No metadata|Read error while retrieving metadata)\. \(ID {ATTACHMENT_ID}\)\nError: No images regenerated \(1 failed\)\.$/
     # Note in this case regenerate is destructive.
-    And the wp-content/uploads/white-160-square-150x150.bmp file should not exist
+    And the wp-content/uploads/canola-150x150.jpg file should not exist
 
   @require-extension-imagick @require-bin-gs
   Scenario: Regenerating melange with batch results: regenerated (and not needing regeneration), skipped, failed
